@@ -544,7 +544,12 @@ body.resizing-rows,body.resizing-rows *{cursor:row-resize!important}
 .waiting{font-style:italic}
 .wsopen{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 16px;border-radius:12px;background:var(--sel);border:1px solid var(--deep-line)}
 /* Solve Map: maths Solve as a graph of bubbles, with the picked one in a side panel */
-.smap{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,380px);gap:12px}
+.smap{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 12px 380px}
+/* The exercise's condition, above the map */
+.smcond{flex:none;max-height:26vh;overflow:auto;display:flex;flex-direction:column;gap:4px;padding:12px 16px;border:1px solid var(--line);border-radius:14px;background:var(--panel2)}
+.smcond .eyebrow{margin:0}
+.smcond .prose{max-width:none;font-size:15px}
+.smcond .prose :is(h1,h2,h3){margin:0 0 4px;font-size:16px}
 /* The graph, drawn like Obsidian's graph view: dots, thin links, labels under the dots */
 .smgraph{position:relative;min-height:0;overflow:hidden;border:1px solid var(--line);border-radius:14px;background:radial-gradient(circle at 50% 45%,rgba(182,32,255,.07),transparent 65%),var(--bg)}
 .smsvg{display:block;width:100%;height:100%;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
@@ -556,7 +561,6 @@ body.resizing-rows,body.resizing-rows *{cursor:row-resize!important}
 .smnode.dim{opacity:.22}
 .smnode .dot{fill:var(--muted);stroke:var(--bg);stroke-width:2;transition:fill .15s}
 .smnode.method .dot{fill:var(--accent)}
-.smnode.step .dot{fill:var(--accent-2)}
 .smnode.case .dot{fill:var(--accent-3)}
 .smnode.part .dot{fill:#8C7A8B}
 .smnode.part.solved .dot{fill:var(--ok)}
@@ -564,9 +568,16 @@ body.resizing-rows,body.resizing-rows *{cursor:row-resize!important}
 .smnode:hover .halo{opacity:.35}
 .smnode.sel .halo,.smnode:focus-visible .halo{opacity:1}
 .smnode.sel .dot{filter:drop-shadow(0 0 6px rgba(255,43,214,.7))}
-.smnode .lab{fill:var(--fg);font:500 11px var(--body);text-anchor:middle;paint-order:stroke;stroke:var(--bg);stroke-width:3px;pointer-events:none}
-.smnode.method .lab{font-weight:700;font-size:13px}
-.smnode .num{fill:var(--accent-ink);font:700 10px var(--body);text-anchor:middle;pointer-events:none}
+.smnode .pulse{fill:none;stroke:var(--accent);stroke-width:1.5;opacity:.6;transform-box:fill-box;transform-origin:center;animation:smpulse 1.8s ease-out infinite}
+@keyframes smpulse{from{transform:scale(.75);opacity:.7}to{transform:scale(1.35);opacity:0}}
+/* Bubble labels: HTML over the graph so MathJax can typeset them */
+.smlabels{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.smlabels>div{position:absolute;left:0;top:0;transform-origin:0 0}
+.smlabel{position:absolute;transform:translateX(-50%);white-space:nowrap;color:var(--fg);font:500 12px/1.3 var(--body);text-shadow:0 0 3px var(--bg),0 0 3px var(--bg);transition:opacity .15s}
+.smlabel.method{font-weight:700;font-size:14px}
+.smlabel.dim{opacity:.22}
+.smlabel.off{opacity:0}
+.smlabel mjx-container{margin:0!important}
 .smtools{position:absolute;top:10px;right:10px;display:flex;flex-direction:column;gap:4px}
 .smtool{width:32px;height:32px;display:grid;place-items:center;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--fg);font:600 17px var(--body);cursor:pointer}
 .smtool:hover{border-color:var(--line2)}
@@ -574,16 +585,20 @@ body.resizing-rows,body.resizing-rows *{cursor:row-resize!important}
 .smlegend{position:absolute;left:12px;bottom:10px;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted);pointer-events:none}
 .smlegend span{display:inline-flex;align-items:center;gap:6px}
 .smlegend i{width:9px;height:9px;border-radius:50%;background:#8C7A8B}
-.smlegend i.method{background:var(--accent)} .smlegend i.step{background:var(--accent-2)} .smlegend i.case{background:var(--accent-3)}
+.smlegend i.method{background:var(--accent)} .smlegend i.case{background:var(--accent-3)}
+.smresize{cursor:col-resize;touch-action:none;position:relative}
+.smresize::after{content:"";position:absolute;top:50%;left:50%;width:4px;height:44px;margin:-22px 0 0 -2px;border-radius:4px;background:var(--line2);transition:background .15s}
+.smresize:hover::after,.smresize:focus-visible::after{background:var(--accent)}
+.smresize:focus-visible{outline:none}
 .smside{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:var(--panel2)}
 .smside h2{margin:0;font:700 18px var(--body);text-transform:none;letter-spacing:0}
 .smside .eyebrow{margin:0}
 .smside .prose{max-width:none;font-size:15px}
 .smhint,.smans{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:10px;background:var(--deep);border:1px solid var(--line)}
 .smans{border-color:var(--ok)}
-.smhint b,.smans b{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.smhint>b,.smans>b{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
 .smsteps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px}
-.smsteps .linkbtn{padding:0;font-weight:700}
+.smstep{display:block;font-weight:700}
 .smused{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .smtabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:thin}
 .smtab{flex:none;display:inline-flex;align-items:center;gap:8px;max-width:240px;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--muted);font:600 13px var(--body);cursor:pointer}
@@ -595,11 +610,13 @@ body.resizing-rows,body.resizing-rows *{cursor:row-resize!important}
 .smtab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .smwait{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;border:1px dashed var(--line);border-radius:14px}
 @media (max-width:760px){
-  .smap{display:flex;flex-direction:column;overflow-y:auto}
+  .smap{display:flex;flex-direction:column;gap:12px;overflow-y:auto}
+  .smresize{display:none}
+  .smcond{max-height:22vh}
   .smgraph{flex:none;height:52vh}
   .smside{flex:none;overflow:visible}
 }
-@media (prefers-reduced-motion:reduce){.smnode,.smnode .dot,.smnode .halo,.smlink{transition:none}}
+@media (prefers-reduced-motion:reduce){.smnode,.smnode .dot,.smnode .halo,.smlink,.smlabel{transition:none}.smnode .pulse{animation:none}}
 /* Layout picker: a tiny picture of each layout */
 .tpicks{display:flex;gap:4px;padding:4px;border-radius:12px;background:var(--bg);border:1px solid var(--line);flex-wrap:wrap}
 .tpicks button{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 10px 0 6px;border-radius:9px;border:0;background:transparent;color:var(--muted);font:600 13px var(--body);cursor:pointer}
