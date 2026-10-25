@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { splitExercise, type MapSlot, type SolveMap as MapData } from "@/lib/solveMap";
+import { mapToMd, splitExercise, type MapSlot, type SolveMap as MapData } from "@/lib/solveMap";
 import Prose, { Maths } from "./Prose";
+import TutorChat from "./TutorChat";
 
 type Kind = "method" | "case" | "part";
 interface Node { key: string; kind: Kind; id: string; label: string; parent: string | null; r: number; x: number; y: number }
@@ -449,6 +450,8 @@ export default function SolveMap(props: {
   onStop: () => void;
   onClose: () => void;
   timer?: { time: string; running: boolean; onToggle: () => void; onFinish: (done: boolean) => void } | null;
+  // The tutor chat: the subject's name and the language Claude answers in.
+  tutor: { subject: string; lang: "lt" | "en" };
 }) {
   const { maps, streaming, onClose } = props;
   const [at, setAt] = useState(0);
@@ -539,6 +542,7 @@ export default function SolveMap(props: {
               : <p className="note">No map this time.</p>}
           </div>
         )}
+        <TutorChat subject={props.tutor.subject} lang={props.tutor.lang} chatKey={String(at)} exercise={cond} solution={map ? mapToMd(map) : ""} ready={!!cond} />
       </div>
     </div>
   );

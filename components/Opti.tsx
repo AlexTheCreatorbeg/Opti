@@ -266,6 +266,8 @@ export default function Opti() {
   const schoolSubjects = useMemo(() => subjects.filter((s) => subjectMode(s) === "school"), [subjects]);
   const inMode = (code: string) => modeSubjects.some((s) => s.code === code);
   const byCode = (code: string) => findSubject(subjects, code);
+  // The tutor chat in Solve: the subject's name and the language Claude answers in.
+  const tutorFor = (code: string) => { const s = byCode(code); return { subject: s?.name || code, lang: s?.lang || "lt" } as const; };
   const closeEditor = useCallback(() => setEditing(null), []);
   const closeAdd = useCallback(() => setAdding(false), []);
   // On a phone, Add homework opens the camera straight away; the shot lands in the sheet.
@@ -1597,6 +1599,7 @@ export default function Opti() {
           copyLbl={copyLbl}
           onStop={() => ctlRef.current?.abort()}
           onClose={closeWs}
+          tutor={tutorFor(res.subject)}
           timer={active && active.subject === res.subject ? {
             time: clock(elapsed(active)),
             running: !active.pausedAt,
@@ -1621,6 +1624,7 @@ export default function Opti() {
           copyLbl={copyLbl}
           onStop={() => ctlRef.current?.abort()}
           onClose={closeWs}
+          tutor={tutorFor(res.subject)}
           timer={active && active.subject === res.subject ? {
             time: clock(elapsed(active)),
             running: !active.pausedAt,
@@ -1656,6 +1660,7 @@ export default function Opti() {
             copyLbl={copyLbl}
             onStop={() => ctlRef.current?.abort()}
             onClose={closeWs}
+            tutor={tutorFor(res.subject)}
             timer={active && active.subject === res.subject ? {
               time: clock(elapsed(active)),
               running: !active.pausedAt,

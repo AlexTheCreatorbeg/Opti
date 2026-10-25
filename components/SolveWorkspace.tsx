@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { SLOTS, TEMPLATES, slotBoxes, swapBlocks, templateOf, trackCount, tracks, type Layout, type Sizes, type TemplateKey } from "@/lib/layout";
-import { splitTasks, type PartKey } from "@/lib/solveParts";
+import { joinParts, splitTasks, type PartKey } from "@/lib/solveParts";
 import Prose from "./Prose";
+import TutorChat from "./TutorChat";
 
 const PIN_ICON = <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z" /></svg>;
 const NUM: Record<PartKey, string> = { exercise: "?", formulas: "1", practice: "2", solution: "3" };
@@ -190,6 +191,8 @@ export default function SolveWorkspace(props: {
   onClose: () => void;
   // The homework timer for this solve: shown in the header, started and stopped by hand.
   timer?: { time: string; running: boolean; onToggle: () => void; onFinish: (done: boolean) => void } | null;
+  // The tutor chat: the subject's name and the language Claude answers in.
+  tutor: { subject: string; lang: "lt" | "en" };
 }) {
   const { writing, streaming } = props;
   const [max, setMax] = useState<PartKey | null>(null);
@@ -274,6 +277,7 @@ export default function SolveWorkspace(props: {
           ) : null}
           body={(k) => (parts[k] ? <Prose text={parts[k]} /> : waiting(k))}
         />
+        <TutorChat subject={props.tutor.subject} lang={props.tutor.lang} chatKey={String(at)} exercise={parts.exercise} solution={joinParts({ formulas: parts.formulas, practice: parts.practice, solution: parts.solution })} ready={!!parts.exercise.trim()} />
       </div>
     </div>
   );
