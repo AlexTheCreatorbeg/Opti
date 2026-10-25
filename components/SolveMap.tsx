@@ -1,149 +1,121 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { MapSlot, SolveMap as MapData } from "@/lib/solveMap";
+import { splitExercise, type MapSlot, type SolveMap as MapData } from "@/lib/solveMap";
 import Prose, { Maths } from "./Prose";
 
 type Kind = "method" | "case" | "part";
-interface Node { key: string; kind: Kind; id: string; label: string; parent: string | null; r: number; x: number; y: number; vx: number; vy: number; fixed: boolean }
-interface Link { a: string; b: string; len: number }
+interface Node { key: string; kind: Kind; id: string; label: string; parent: string | null; r: number; x: number; y: number }
+interface Link { a: string; b: string }
 type Drag =
-  | { mode: "node"; key: string; sx: number; sy: number; moved: boolean }
+  | { mode: "node"; key: string; sx: number; sy: number; moved: boolean; ox: number; oy: number }
   | { mode: "pan"; sx: number; sy: number; vx: number; vy: number }
   | { mode: "pinch"; d: number; k: number; cx: number; cy: number; vx: number; vy: number };
 
-const RADIUS: Record<Kind, number> = { method: 30, case: 16, part: 8 };
-const LEN: Record<Kind, number> = { method: 0, case: 140, part: 85 };
+const RADIUS: Record<Kind, number> = { method: 30, case: 16, part: 9 };
 const KIND_NAME: Record<Kind, string> = { method: "General solution", case: "Special case", part: "Part" };
 const SIDE_KEY = "opti.solvemap.side";
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 
-// The graph: the general solution in the middle, the special cases around it, and
-// each part off its case (or off the middle when the general solution covers it).
+// The graph, laid out in fixed places so no label sits on another: the General
+// solution in the middle, the special cases (and the parts the general solution
+// covers) in a ring around it, each with its own slice of the circle, and the parts of
+// a case fanned out further along that slice.
 function build(map: MapData) {
   const nodes: Node[] = [];
   const links: Link[] = [];
-  const add = (kind: Kind, id: string, label: string, parent: string | null) => {
-    const key = kind === "method" ? "m" : kind[0] + ":" + id;
-    nodes.push({ key, kind, id, label, parent, r: RADIUS[kind], x: 0, y: 0, vx: 0, vy: 0, fixed: false });
-    if (parent) links.push({ a: parent, b: key, len: LEN[kind] });
+  const add = (kind: Kind, id: string, label: string, parent: string | null, x: number, y: number) => {
+    nodes.push({ key: kind === "method" ? "m" : kind[0] + ":" + id, kind, id, label, parent, r: RADIUS[kind], x, y });
+    if (parent) links.push({ a: parent, b: nodes[nodes.length - 1].key });
   };
-  add("method", "", map.method.label, null);
-  map.cases.forEach((c) => add("case", c.id, c.label, "m"));
-  map.parts.forEach((p) => add("part", p.id, p.label, p.case ? "c:" + p.case : "m"));
+  add("method", "", "General solution", null, 0, 0);
+  const ring = [
+    ...map.cases.map((c) => ({ kind: "case" as const, id: c.id, label: c.label, kids: map.parts.filter((p) => p.case === c.id) })),
+    ...map.parts.filter((p) => !p.case).map((p) => ({ kind: "part" as const, id: p.id, label: p.label, kids: [] as typeof map.parts })),
+  ];
+  const weight = (t: (typeof ring)[number]) => 1 + 0.7 * t.kids.length;
+  const total = ring.reduce((s, t) => s + weight(t), 0) || 1;
+  const r1 = Math.max(170, ring.length * 30);
+  const r2 = r1 + 120;
+  let start = -Math.PI / 2 - (Math.PI * weight(ring[0] || { kids: [] } as never)) / total;
+  for (const t of ring) {
+    const span = (2 * Math.PI * weight(t)) / total;
+    const mid = start + span / 2;
+    start += span;
+    add(t.kind, t.id, t.label, "m", Math.cos(mid) * r1, Math.sin(mid) * r1);
+    const n = t.kids.length;
+    const gap = n > 1 ? Math.min(0.55, (span * 0.85) / (n - 1)) : 0;
+    t.kids.forEach((p, i) => {
+      const a = mid + (i - (n - 1) / 2) * gap;
+      add("part", p.id, p.label, "c:" + t.id, Math.cos(a) * r2, Math.sin(a) * r2);
+    });
+  }
   return { nodes, links };
 }
 
-// One tick of the layout: bubbles push each other away, links pull like springs,
-// and a weak pull keeps the whole graph near the middle.
-function tick(nodes: Node[], links: Link[], byKey: Map<string, Node>, alpha: number) {
-  for (let i = 0; i < nodes.length; i++) {
-    for (let j = i + 1; j < nodes.length; j++) {
-      const a = nodes[i], b = nodes[j];
-      let dx = a.x - b.x, dy = a.y - b.y;
-      if (!dx && !dy) { dx = Math.random() - 0.5; dy = Math.random() - 0.5; }
-      const d2 = Math.max(dx * dx + dy * dy, 100);
-      const d = Math.sqrt(d2);
-      // Labels sit under the dots, so bubbles closer than this shove each other hard.
-      const gap = a.r + b.r + 44;
-      const f = (9000 * alpha) / d2 + (d < gap ? (gap - d) * 0.5 : 0);
-      a.vx += (dx / d) * f; a.vy += (dy / d) * f;
-      b.vx -= (dx / d) * f; b.vy -= (dy / d) * f;
-    }
-  }
-  for (const l of links) {
-    const a = byKey.get(l.a), b = byKey.get(l.b);
-    if (!a || !b) continue;
-    const dx = b.x - a.x, dy = b.y - a.y;
-    const d = Math.sqrt(dx * dx + dy * dy) || 1;
-    const f = ((d - l.len) / d) * alpha * 0.12;
-    b.vx -= dx * f; b.vy -= dy * f;
-    a.vx += dx * f; a.vy += dy * f;
-  }
-  for (const n of nodes) {
-    n.vx -= n.x * 0.006 * alpha; n.vy -= n.y * 0.006 * alpha;
-    n.vx *= 0.6; n.vy *= 0.6;
-    if (!n.fixed) { n.x += n.vx; n.y += n.vy; }
-  }
-}
-
-// One exercise's map. It starts as the one big bubble; clicking it opens the general
-// solution in the panel and splits the bubble into the special cases. Drag a bubble
-// and the others follow, drag the background to move around, scroll or pinch to zoom.
+// One exercise's map. It starts as the one big General solution bubble; clicking it
+// opens the explanation in the panel and splits the bubble into the special cases.
+// Drag a bubble to move it, drag the background to move around, scroll or pinch to zoom.
 function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolean; sideW: number; onSideW: (w: number) => void }) {
   const [open, setOpen] = useState(false);
+  const [grow, setGrow] = useState(0); // 0 → 1 while the bubble splits open
   const [sel, setSel] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [shown, setShown] = useState<Record<string, number>>({}); // per part: 1 = key numbers shown, 2 = answer too
-  const [, setFrame] = useState(0);
+  const [moved, setMoved] = useState<Record<string, { x: number; y: number }>>({}); // bubbles you dragged
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
   const boxRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const fitted = useRef(false);
-  const refit = useRef(false);
   const drag = useRef<Drag | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const alpha = useRef(0);
   const raf = useRef(0);
 
   const graph = useMemo(() => {
     const g = build(map);
     return { ...g, byKey: new Map(g.nodes.map((n) => [n.key, n])) };
   }, [map]);
-  // Closed, only the big bubble is on the map.
+  // Where a bubble is drawn: its place (or where you dragged it), and while the map
+  // splits open, part of the way out from the middle.
+  const at = (n: Node) => {
+    const p = moved[n.key] || n;
+    const g = n.kind === "method" ? 1 : ease(grow);
+    return { x: p.x * g, y: p.y * g };
+  };
   const nodes = open ? graph.nodes : graph.nodes.slice(0, 1);
   const links = open ? graph.links : [];
-
-  const redraw = useCallback(() => setFrame((f) => f + 1), []);
 
   const fit = useCallback((all = open) => {
     if (!size.w) return;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const n of all ? graph.nodes : graph.nodes.slice(0, 1)) {
-      x0 = Math.min(x0, n.x - n.r - 70); x1 = Math.max(x1, n.x + n.r + 70);
-      y0 = Math.min(y0, n.y - n.r - 16); y1 = Math.max(y1, n.y + n.r + 40);
+      const p = moved[n.key] || n;
+      x0 = Math.min(x0, p.x - n.r - 70); x1 = Math.max(x1, p.x + n.r + 70);
+      y0 = Math.min(y0, p.y - n.r - 16); y1 = Math.max(y1, p.y + n.r + 40);
     }
     const k = clamp(Math.min(size.w / (x1 - x0), size.h / (y1 - y0)) * 0.92, 0.3, 1.4);
     setView({ k, x: size.w / 2 - ((x0 + x1) / 2) * k, y: size.h / 2 - ((y0 + y1) / 2) * k });
-  }, [graph, size, open]);
-  const fitRef = useRef(fit);
-  useEffect(() => { fitRef.current = fit; }, [fit]);
+  }, [graph, size, open, moved]);
 
-  // Moving a bubble wakes the layout up; it runs until it settles again.
-  const kick = useCallback((to: number, list: Node[], ls: Link[]) => {
-    alpha.current = Math.max(alpha.current, to);
-    cancelAnimationFrame(raf.current);
-    const loop = () => {
-      tick(list, ls, graph.byKey, alpha.current);
-      alpha.current *= drag.current?.mode === "node" ? 1 : 0.965;
-      redraw();
-      if (alpha.current > 0.004) raf.current = requestAnimationFrame(loop);
-      else {
-        raf.current = 0;
-        if (refit.current) { refit.current = false; fitRef.current(true); }
-      }
-    };
-    raf.current = requestAnimationFrame(loop);
-  }, [graph, redraw]);
-  useEffect(() => () => cancelAnimationFrame(raf.current), []);
-
-  // Opening: the cases and parts burst out of the big bubble and settle around it.
+  // Opening: the cases and parts grow out of the big bubble into their places.
   function openUp() {
     setSel("m");
     if (open) return;
     setOpen(true);
-    const m = graph.nodes[0];
-    graph.nodes.slice(1).forEach((n, i) => {
-      const p = graph.byKey.get(n.parent || "m") || m;
-      const a = i * 2.39996;
-      n.x = p.x + Math.cos(a) * 6; n.y = p.y + Math.sin(a) * 6;
-    });
-    const k = clamp(Math.min(size.w, size.h) / 2 / (LEN.case + LEN.part + 80), 0.3, 1.4);
-    setView({ k, x: size.w / 2 - m.x * k, y: size.h / 2 - m.y * k });
-    refit.current = true;
-    kick(1, graph.nodes, graph.links);
+    fit(true);
+    let t0 = 0;
+    const step = (t: number) => {
+      t0 ||= t;
+      const g = Math.min(1, (t - t0) / 650);
+      setGrow(g);
+      if (g < 1) raf.current = requestAnimationFrame(step);
+    };
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) setGrow(1);
+    else raf.current = requestAnimationFrame(step);
   }
+  useEffect(() => () => cancelAnimationFrame(raf.current), []);
 
   useEffect(() => {
     const el = svgRef.current;
@@ -196,11 +168,11 @@ function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolea
     const v = view;
     if (pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()];
-      if (drag.current?.mode === "node") graph.byKey.get(drag.current.key)!.fixed = false;
       drag.current = { mode: "pinch", d: Math.hypot(a.x - b.x, a.y - b.y) || 1, k: v.k, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, vx: v.x, vy: v.y };
     } else if (key) {
-      graph.byKey.get(key)!.fixed = true;
-      drag.current = { mode: "node", key, sx: p.x, sy: p.y, moved: false };
+      const n = graph.byKey.get(key)!;
+      const o = moved[key] || n;
+      drag.current = { mode: "node", key, sx: p.x, sy: p.y, moved: false, ox: o.x, oy: o.y };
     } else {
       drag.current = { mode: "pan", sx: p.x, sy: p.y, vx: v.x, vy: v.y };
     }
@@ -215,10 +187,18 @@ function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolea
     if (d.mode === "node") {
       if (!d.moved && Math.hypot(p.x - d.sx, p.y - d.sy) < 4) return;
       d.moved = true;
-      const n = graph.byKey.get(d.key)!;
-      n.x = (p.x - v.x) / v.k; n.y = (p.y - v.y) / v.k;
-      kick(0.25, nodes, links);
-      redraw();
+      if (d.key === "m") return; // the middle stays put; drag the background to move around
+      const x = d.ox + (p.x - d.sx) / v.k, y = d.oy + (p.y - d.sy) / v.k;
+      // A case takes its parts along.
+      setMoved((m) => {
+        const out = { ...m, [d.key]: { x, y } };
+        const self = m[d.key] || graph.byKey.get(d.key)!;
+        for (const kid of graph.nodes.filter((n) => n.parent === d.key)) {
+          const k = m[kid.key] || kid;
+          out[kid.key] = { x: k.x + x - self.x, y: k.y + y - self.y };
+        }
+        return out;
+      });
     } else if (d.mode === "pan") {
       setView({ ...v, x: d.vx + p.x - d.sx, y: d.vy + p.y - d.sy });
     } else {
@@ -237,18 +217,13 @@ function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolea
   function up(e: React.PointerEvent) {
     pointers.current.delete(e.pointerId);
     const d = drag.current;
-    if (d?.mode === "node") {
-      graph.byKey.get(d.key)!.fixed = false;
-      if (!d.moved) pick(d.key);
-      else kick(0.1, nodes, links);
-    }
+    if (d?.mode === "node" && !d.moved) pick(d.key);
     drag.current = null;
     if (pointers.current.size === 1) {
       const [p] = [...pointers.current.values()];
       drag.current = { mode: "pan", sx: p.x, sy: p.y, vx: view.x, vy: view.y };
     }
   }
-
   // The panel's width: drag the bar between the map and the panel, or use the arrow keys.
   function resizeDown(e: React.PointerEvent<HTMLDivElement>) {
     const el = e.currentTarget;
@@ -277,7 +252,6 @@ function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolea
   const dim = (k: string) => !!hover && !lit.has(k);
 
   const v = view;
-  const labelsOn = v.k > 0.55;
   const chip = (key: string, label: string) => <button key={key} type="button" className="fchip" onClick={() => pick(key)}><Maths text={label} /></button>;
   const stepNo = (id: string) => map.steps.findIndex((t) => t.id === id) + 1;
 
@@ -286,8 +260,8 @@ function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolea
       return (
         <>
           <p className="eyebrow">Start here</p>
-          <h2><Maths text={map.method.label} /></h2>
-          <p className="note">Click the big bubble in the middle. It opens the main theory and the general solution for every part, and splits into the special cases.</p>
+          <h2>General solution</h2>
+          <p className="note">Click the big bubble in the middle. It opens a really simple example, the main theory built on it and the general solution for every part, and splits into the special cases.</p>
           <div className="actions"><button className="btn sm" type="button" onClick={openUp}>Open the general solution</button></div>
         </>
       );
@@ -297,20 +271,33 @@ function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolea
     if (n.kind === "method") {
       return (
         <>
-          <p className="eyebrow">General solution · every part</p>
-          <h2><Maths text={map.method.label} /></h2>
+          <p className="eyebrow">{map.method.label}</p>
+          <h2>General solution</h2>
+          {map.method.example && (
+            <div className="smhint smeasy">
+              <b>Really simple example</b>
+              <Prose text={map.method.example} />
+              {map.method.exampleSteps.length > 0 && <ol className="smsteps">{map.method.exampleSteps.map((x, i) => <li key={i}><Prose text={x} /></li>)}</ol>}
+            </div>
+          )}
           {(map.method.idea || map.method.formulas.length > 0) && (
             <div className="smhint">
-              <b>Main theory</b>
+              <b>Main theory{map.method.example ? ", on the example" : ""}</b>
               {map.method.idea && <Prose text={map.method.idea} />}
               {map.method.formulas.length > 0 && <Prose text={map.method.formulas.map((f) => "- " + f).join("\n")} />}
             </div>
           )}
           {map.steps.length > 0 && (
             <div className="smhint">
-              <b>General solution</b>
+              <b>General solution, step by step</b>
               <ol className="smsteps">
-                {map.steps.map((t) => <li key={t.id}><span className="smstep"><Maths text={t.label} /></span><Prose text={t.text} /></li>)}
+                {map.steps.map((t) => (
+                  <li key={t.id}>
+                    <span className="smstep"><Maths text={t.label} /></span>
+                    <Prose text={t.text} />
+                    {t.example && <div className="smex"><span>In the example:</span> <Maths text={t.example} /></div>}
+                  </li>
+                ))}
               </ol>
             </div>
           )}
@@ -321,17 +308,17 @@ function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolea
     }
     if (n.kind === "case") {
       const c = map.cases.find((x) => x.id === n.id)!;
-      const at = stepNo(c.step);
+      const from = stepNo(c.step);
       const parts = map.parts.filter((p) => p.case === c.id);
       return (
         <>
-          <p className="eyebrow">Special case{at ? ` · branches off step ${at}` : ""}</p>
+          <p className="eyebrow">Special case{from ? ` · branches off step ${from}` : ""}</p>
           <h2><Maths text={c.label} /></h2>
           {c.when && <div className="smhint"><b>When</b><Prose text={c.when} /></div>}
           {c.theory && <div className="smhint"><b>Additional theory</b><Prose text={c.theory} /></div>}
           {c.steps.length > 0 && <div className="smhint"><b>Specific solution</b><ol className="smsteps">{c.steps.map((x, i) => <li key={i}><Prose text={x} /></li>)}</ol></div>}
           {parts.length > 0 && <div className="smused"><span className="note">Parts</span>{parts.map((p) => chip("p:" + p.id, p.label))}</div>}
-          <div className="smused"><span className="note">Back to</span>{chip("m", map.method.label)}</div>
+          <div className="smused"><span className="note">Back to</span>{chip("m", "General solution")}</div>
         </>
       );
     }
@@ -341,9 +328,9 @@ function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolea
     const more = () => setShown((o) => ({ ...o, [p.id]: s + (s === 0 && !p.key ? 2 : 1) }));
     return (
       <>
-        <p className="eyebrow">Part</p>
-        <h2><Maths text={p.label} /></h2>
-        <div className="smused"><span className="note">Solve it with</span>{chip("m", map.method.label)}{c && chip("c:" + c.id, c.label)}</div>
+        <p className="eyebrow">Part {p.label}</p>
+        <h2><Maths text={p.text || p.label} /></h2>
+        <div className="smused"><span className="note">Solve it with</span>{chip("m", "General solution")}{c && chip("c:" + c.id, c.label)}</div>
         {s === 0 && <p className="note">Try it with the general solution first, then check yourself.</p>}
         {s >= 1 && p.key && <div className="smhint"><b>Key numbers</b><Prose text={p.key} /></div>}
         {s >= 2 && <div className="smans"><b>Answer</b><Prose text={p.answer} /></div>}
@@ -363,7 +350,7 @@ function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolea
         <svg ref={svgRef} className="smsvg" onPointerDown={(e) => down(e)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} role="group" aria-label="Solve map graph">
           {size.w > 0 && <g transform={`translate(${v.x},${v.y}) scale(${v.k})`}>
             {links.map((l) => {
-              const a = graph.byKey.get(l.a)!, b = graph.byKey.get(l.b)!;
+              const a = at(graph.byKey.get(l.a)!), b = at(graph.byKey.get(l.b)!);
               const on = lit.has(l.a) && lit.has(l.b) && (l.a === focus || l.b === focus);
               return <line key={l.a + ">" + l.b} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={"smlink" + (on ? " on" : "") + (hover && !on ? " dim" : "")} />;
             })}
@@ -373,7 +360,7 @@ function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolea
                 <g
                   key={n.key}
                   className={"smnode " + n.kind + (solved ? " solved" : "") + (n.key === sel ? " sel" : "") + (dim(n.key) ? " dim" : "") + (n.kind === "method" && !open ? " closed" : "")}
-                  transform={`translate(${n.x},${n.y})`}
+                  transform={`translate(${at(n).x},${at(n).y})`}
                   tabIndex={0}
                   role="button"
                   aria-label={KIND_NAME[n.kind] + ": " + n.label}
@@ -392,20 +379,24 @@ function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolea
             })}
           </g>}
         </svg>
-        {/* Labels are HTML so MathJax can typeset them; they follow the bubbles. */}
+        {/* Labels are HTML so MathJax can typeset them. They follow the bubbles but keep
+            their size at any zoom, so they stay readable. */}
         {size.w > 0 && (
           <div className="smlabels" aria-hidden="true">
-            <div style={{ transform: `translate(${v.x}px,${v.y}px) scale(${v.k})` }}>
-              {nodes.map((n) => (
+            {nodes.map((n) => {
+              const p = at(n);
+              // On the outer side of the bubble, so the line to the middle never runs through it.
+              const above = n.kind !== "method" && p.y < -1;
+              return (
                 <div
                   key={n.key}
-                  className={"smlabel " + n.kind + (dim(n.key) ? " dim" : "") + (labelsOn || n.kind === "method" || lit.has(n.key) ? "" : " off")}
-                  style={{ left: n.x, top: n.y + n.r + 5 }}
+                  className={"smlabel " + n.kind + (above ? " above" : "") + (dim(n.key) ? " dim" : "")}
+                  style={{ left: v.x + p.x * v.k, top: v.y + (above ? p.y - n.r : p.y + n.r) * v.k + (above ? -5 : 5) }}
                 >
                   <Maths text={n.label} />
                 </div>
-              ))}
-            </div>
+              );
+            })}
           </div>
         )}
         <div className="smtools">
@@ -471,7 +462,12 @@ export default function SolveMap(props: {
   const boxRef = useRef<HTMLDivElement>(null);
   const cur = maps[at] || maps[0];
   const map = cur?.map || null;
-  const cond = map?.exercise || cur?.exercise || "";
+  // The exercise as its condition and its parts: from the map once it is ready (older
+  // maps hold the parts inside the condition), before that from the Notion text.
+  const ex = map && map.parts.some((p) => p.text)
+    ? { condition: map.exercise, parts: map.parts.map((p) => ({ label: p.label, text: p.text })) }
+    : splitExercise(map?.exercise || cur?.exercise || "");
+  const cond = [ex.condition, ...ex.parts.map((p) => `${p.label} ${p.text}`)].filter(Boolean).join("\n\n");
 
   useEffect(() => {
     boxRef.current?.querySelector<HTMLElement>(".wsclose")?.focus();
@@ -527,8 +523,13 @@ export default function SolveMap(props: {
           </div>
         )}
         <section className="smcond" aria-label="Exercise">
-          <p className="eyebrow">Exercise</p>
-          {cond ? <Prose text={cond} /> : <p className="note">{streaming ? "Reading the exercise from your photo…" : "No exercise text."}</p>}
+          {ex.condition && <div className="smcondmain"><p className="eyebrow">Exercise</p><Prose text={ex.condition} /></div>}
+          {ex.parts.length > 0 && (
+            <div className="smcondparts">
+              {ex.parts.map((p, i) => <div key={i} className="smcondpart"><span className="badge">{p.label.replace(/\)$/, "")}</span><Prose text={p.text} /></div>)}
+            </div>
+          )}
+          {!ex.condition && !ex.parts.length && <p className="note">{streaming ? "Reading the exercise from your photo…" : "No exercise text."}</p>}
         </section>
         {maps.map((x, i) => (x.map ? <MapView key={i} map={x.map} active={i === at} sideW={sideW} onSideW={changeSide} /> : null))}
         {!map && (
