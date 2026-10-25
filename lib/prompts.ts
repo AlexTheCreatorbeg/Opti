@@ -208,12 +208,12 @@ Output:
   {"id": "b", "label": "b) x²−4x+4=0", "case": "dzero", "key": "$D=16-16=0$", "answer": "$x=2$"},
   {"id": "c", "label": "c) x²+x+1=0", "case": "dneg", "key": "$D=1-4=-3$", "answer": "Sprendinių nėra"}]}`;
 
-// count > 1: several ticked tasks go into one map.
-export function solveMapPrompt(s: Subject, content: string, n: string, count = 1) {
-  const many = count > 1
-    ? `\n\nThere are ${count} tasks on the page. Put them all in one map: every part of every task is a part, its label starting with the task's number (e.g. "24 a) …"), and part ids stay unique ("24a"). The method and steps cover what they share; what differs between tasks goes into cases.`
-    : "\n\nWork on the LATEST task: the last task on the page, unless the student's instruction names a different one.";
-  return SOLVE_MAP_RULES.replace(/LANG/g, s.lang === "en" ? "English" : "Lithuanian") + subjectNote(s) + pageBlock(s, content) + many + noteLine(n);
+// Always one exercise: several ticked exercises get a map each (see runMap in Opti.tsx).
+export function solveMapPrompt(s: Subject, content: string, n: string, one: boolean) {
+  const which = one
+    ? "\n\nMap ONLY the exercise above. If the page shows other exercises too, ignore them."
+    : "\n\nWork on the LATEST task: the last task on the page, unless the student's instruction names a different one. Map only that one exercise.";
+  return SOLVE_MAP_RULES.replace(/LANG/g, s.lang === "en" ? "English" : "Lithuanian") + subjectNote(s) + pageBlock(s, content) + which + noteLine(n);
 }
 
 export function learnPartPrompt(s: Subject, ask: string, part: SolvePart) {

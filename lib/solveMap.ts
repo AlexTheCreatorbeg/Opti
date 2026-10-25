@@ -90,7 +90,23 @@ export function cleanMap(x: unknown): SolveMap | null {
   };
 }
 
+// One map per exercise: picking several exercises gives several maps. map is null
+// while Claude writes it; err says why there is none.
+export interface MapSlot { task: string; map: SolveMap | null; err?: string }
+
+// Saved maps as slots. Results saved before one map per exercise hold a single map.
+export function cleanSlots(x: unknown, task: string): MapSlot[] {
+  const raw = Array.isArray(x) ? x.map((r) => ({ task: s(rec(r).task) || task, map: cleanMap(rec(r).map) })) : [{ task, map: cleanMap(x) }];
+  return raw.filter((r): r is MapSlot => !!r.map);
+}
+
 const numbered = (steps: string[]) => steps.map((x, i) => `${i + 1}. ${x}`).join("\n");
+
+// The maps as one ordinary Solve answer, an "## exercise" heading over each when there are several.
+export function mapsToMd(slots: MapSlot[]): string {
+  const done = slots.filter((x) => x.map);
+  return done.length === 1 ? mapToMd(done[0].map!) : done.map((x) => `## ${x.task}\n\n${mapToMd(x.map!)}`).join("\n\n");
+}
 
 // The map as an ordinary Solve answer, so Copy, the Notebook and the formulas
 // offer (extractTheory reads part 1) work as they do for every other solution.
