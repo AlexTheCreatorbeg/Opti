@@ -550,11 +550,13 @@ body.resizing-rows,body.resizing-rows *{cursor:row-resize!important}
 .smcond .eyebrow{margin:0}
 .smcond .prose{max-width:none;font-size:15px}
 .smcond .prose :is(h1,h2,h3){margin:0 0 4px;font-size:16px}
-.smcondmain{display:flex;flex-direction:column;gap:2px;padding:2px 4px 6px}
-.smcondparts{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px}
-.smcondpart{display:flex;align-items:flex-start;gap:10px;padding:8px 12px;border-radius:10px;background:var(--deep);border:1px solid var(--line);border-left:3px solid var(--accent-2)}
-.smcondpart .badge{flex:none;min-width:28px;height:24px;padding:0 6px;display:grid;place-items:center;border-radius:7px;background:var(--accent-2);color:var(--accent-ink);font:700 13px var(--body)}
-.smcondpart .prose{flex:1;min-width:0}
+.smcondmain{display:flex;flex-direction:column;gap:2px;padding:0 0 10px;border-bottom:1px solid var(--line)}
+.smcondmain .prose{font-size:16px;font-weight:500}
+/* Parts like a textbook line: a round letter, then the task, side by side */
+.smcondparts{display:flex;flex-wrap:wrap;gap:10px 30px;padding-top:4px}
+.smcondpart{display:inline-flex;align-items:center;gap:10px;min-width:0}
+.smcondpart .badge{flex:none;width:28px;height:28px;display:grid;place-items:center;border-radius:50%;border:1.5px solid var(--accent);color:var(--accent);font:700 13px var(--body);box-shadow:0 0 10px rgba(255,43,214,.25)}
+.smcondpart .prose{min-width:0;font-size:16px}
 .smcondpart .prose p{margin:0}
 /* The graph, drawn like Obsidian's graph view: dots, thin links, labels under the dots */
 .smgraph{position:relative;min-height:0;overflow:hidden;border:1px solid var(--line);border-radius:14px;background:radial-gradient(circle at 50% 45%,rgba(182,32,255,.07),transparent 65%),var(--bg)}

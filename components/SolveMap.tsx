@@ -526,7 +526,7 @@ export default function SolveMap(props: {
           {ex.condition && <div className="smcondmain"><p className="eyebrow">Exercise</p><Prose text={ex.condition} /></div>}
           {ex.parts.length > 0 && (
             <div className="smcondparts">
-              {ex.parts.map((p, i) => <div key={i} className="smcondpart"><span className="badge">{p.label}</span><Prose text={p.text} /></div>)}
+              {ex.parts.map((p, i) => <div key={i} className="smcondpart"><span className="badge">{p.label.replace(/\)$/, "")}</span><Prose text={p.text} /></div>)}
             </div>
           )}
           {!ex.condition && !ex.parts.length && <p className="note">{streaming ? "Reading the exercise from your photo…" : "No exercise text."}</p>}
