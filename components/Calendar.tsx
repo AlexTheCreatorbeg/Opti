@@ -138,7 +138,7 @@ export default function Calendar(p: Props) {
               {week && ls.length > 0 && (
                 <span className="calles" aria-hidden="true">
                   {slotsOf(ls).map((x) => {
-                    if (x.kind !== "lesson") return <span key={x.n} className={"slot " + x.kind}>{x.kind === "free" ? "Free" : ""}</span>;
+                    if (x.kind !== "lesson") return <span key={x.n} className={"slot " + x.kind}>{x.kind === "free" ? "Langas" : ""}</span>;
                     const s = lessonSubject(p.subjects, x.lesson);
                     return (
                       <span key={x.n} className="slot lesson" style={{ "--subj": s?.color || "var(--muted)", "--span": x.span } as React.CSSProperties}>
@@ -246,7 +246,7 @@ function DayPanel(p: Props & { k: string; tests: TestRow[]; events: EventRow[]; 
       {ls.length > 0 ? (
         <ul className="lessons">
           {slotsOf(ls).filter((x) => x.kind !== "empty").flatMap((x) => {
-            if (x.kind === "free") return [<li key={x.n} className="freep"><span className="t">{"#" + x.n}</span><span className="sub">Free period</span></li>];
+            if (x.kind === "free") return [<li key={x.n} className="freep"><span className="t">{"#" + x.n}</span><span className="sub">Langas</span></li>];
             return ls.filter((l) => l.n >= x.n && l.n < x.n + x.span).map((l) => {
               const s = lessonSubject(p.subjects, l);
               return (
