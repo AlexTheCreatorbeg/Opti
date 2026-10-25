@@ -1,0 +1,180 @@
+import { claude, errorCode, hasClaudeKey, MODEL } from "@/lib/claude";
+import { photoContent, type UserContent } from "@/lib/photoContent";
+import { TIMETABLE_PROMPT } from "@/lib/prompts";
+import { SOLVE_MAP_SCHEMA } from "@/lib/solveMap";
+
+// Vercel's free plan stops a request after 300 s (its maximum); long Claude answers need all of it.
+export const maxDuration = 300;
+
+const SCHEMAS = {
+  cards: {
+    type: "object",
+    properties: {
+      title: { type: "string" },
+      cards: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: { q: { type: "string" }, a: { type: "string" } },
+          required: ["q", "a"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["title", "cards"],
+    additionalProperties: false,
+  },
+  synonyms: {
+    type: "object",
+    properties: {
+      title: { type: "string" },
+      cards: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            word: { type: "string" },
+            pos: { type: "string" },
+            synonyms: { type: "array", items: { type: "string" } },
+            definition: { type: "string" },
+            example: { type: "string" },
+            tip: { type: "string" },
+          },
+          required: ["word", "pos", "synonyms", "definition", "example", "tip"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["title", "cards"],
+    additionalProperties: false,
+  },
+  vocab: {
+    type: "object",
+    properties: {
+      title: { type: "string" },
+      words: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            word: { type: "string" },
+            pos: { type: "string" },
+            meaning: { type: "string" },
+            lt: { type: "string" },
+            example: { type: "string" },
+          },
+          required: ["word", "pos", "meaning", "lt", "example"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["title", "words"],
+    additionalProperties: false,
+  },
+  topics: {
+    type: "object",
+    properties: {
+      topics: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: { name: { type: "string" }, items: { type: "array", items: { type: "integer" } } },
+          required: ["name", "items"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["topics"],
+    additionalProperties: false,
+  },
+  timetable: {
+    type: "object",
+    properties: {
+      source: { type: "string" },
+      days: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            day: { type: "string" },
+            lessons: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  n: { type: "integer" },
+                  start: { type: ["string", "null"] },
+                  end: { type: ["string", "null"] },
+                  subject: { type: "string" },
+                  room: { type: ["string", "null"] },
+                },
+                required: ["n", "start", "end", "subject", "room"],
+                additionalProperties: false,
+              },
+            },
+          },
+          required: ["day", "lessons"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["source", "days"],
+    additionalProperties: false,
+  },
+} as const;
+
+const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
+type ImageType = (typeof IMAGE_TYPES)[number];
+
+// One JSON answer: flashcards, an English word list or homework grouped into topics
+// from a prompt, or a timetable from a photo.
+export async function POST(req: Request) {
+  if (!hasClaudeKey()) return Response.json({ code: "no_key" }, { status: 503 });
+  const b = (await req.json().catch(() => ({}))) as { kind?: string; prompt?: string; image?: string; mediaType?: string; images?: unknown; pagePhotos?: unknown; effort?: string };
+  // Solve Map follows Solve's speed setting; everything else thinks at "medium".
+  const effort = b.kind === "solvemap" && (b.effort === "low" || b.effort === "high") ? b.effort : "medium";
+
+  let content: UserContent;
+  let schema: (typeof SCHEMAS)[keyof typeof SCHEMAS] | typeof SOLVE_MAP_SCHEMA;
+  if (b.kind === "solvemap" && typeof b.prompt === "string") {
+    content = await photoContent(b.prompt, b.images, b.pagePhotos);
+    schema = SOLVE_MAP_SCHEMA;
+  } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "vocab" || b.kind === "topics") && typeof b.prompt === "string") {
+    content = await photoContent(b.prompt, b.images, b.pagePhotos);
+    schema = SCHEMAS[b.kind];
+  } else if (b.kind === "timetable" && typeof b.image === "string" && IMAGE_TYPES.includes(b.mediaType as ImageType)) {
+    content = [
+      { type: "image", source: { type: "base64", media_type: b.mediaType as ImageType, data: b.image } },
+      { type: "text", text: TIMETABLE_PROMPT },
+    ];
+    schema = SCHEMAS.timetable;
+  } else {
+    return Response.json({ code: "bad_request" }, { status: 400 });
+  }
+
+  try {
+    // Streamed only so the SDK allows a long answer; just the final message is used.
+    const msg = await claude().beta.messages.stream(
+      {
+        model: MODEL,
+        max_tokens: b.kind === "solvemap" ? 32000 : 16000,
+        betas: ["server-side-fallback-2026-07-01"],
+        fallbacks: "default",
+        output_config: { effort, format: { type: "json_schema", schema } },
+        messages: [{ role: "user", content }],
+      },
+      { signal: req.signal },
+    ).finalMessage();
+    if (msg.stop_reason === "refusal") return Response.json({ code: "refused" }, { status: 422 });
+    const text = msg.content.map((c) => (c.type === "text" ? c.text : "")).join("");
+    if (!text.trim()) return Response.json({ code: "empty" }, { status: 502 });
+    try {
+      return Response.json({ data: JSON.parse(text) });
+    } catch {
+      return Response.json({ code: "invalid_json" }, { status: 502 });
+    }
+  } catch (e) {
+    console.error("[claude/json] failed:", e);
+    return Response.json({ code: errorCode(e) }, { status: 502 });
+  }
+}

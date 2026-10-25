@@ -1,0 +1,10 @@
+# Never upload these to Vercel. The keys and password go in Vercel's
+# Environment Variables instead (Settings > Environment Variables).
+.env
+.env.*
+!.env.example
+
+# Vercel builds its own copies of these.
+node_modules
+.next
+*.tsbuildinfo
