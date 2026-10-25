@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { findTex, hasGraph, hasScheme, qtyTex, type PhysGraph, type PhysScheme, type PhysSlot, type PhysSolution, type PhysWorked, type QtyRole } from "@/lib/physSolve";
+import { findTex, hasGraph, hasScheme, physToMd, qtyTex, type PhysGraph, type PhysScheme, type PhysSlot, type PhysSolution, type PhysWorked, type QtyRole } from "@/lib/physSolve";
 import { splitExercise } from "@/lib/solveMap";
 import Prose, { Maths } from "./Prose";
+import TutorChat from "./TutorChat";
 
 const SIDE_KEY = "opti.physsolve.side";
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -390,6 +391,8 @@ export default function PhysSolve(props: {
   onStop: () => void;
   onClose: () => void;
   timer?: { time: string; running: boolean; onToggle: () => void; onFinish: (done: boolean) => void } | null;
+  // The tutor chat: the subject's name and the language Claude answers in.
+  tutor: { subject: string; lang: "lt" | "en" };
 }) {
   const { slots, streaming, onClose } = props;
   const [at, setAt] = useState(0);
@@ -478,6 +481,7 @@ export default function PhysSolve(props: {
               : <p className="note">No solution this time.</p>}
           </div>
         )}
+        <TutorChat subject={props.tutor.subject} lang={props.tutor.lang} chatKey={String(at)} exercise={cond} solution={sol ? physToMd(sol, props.lang === "lt") : ""} ready={!!cond} />
       </div>
     </div>
   );

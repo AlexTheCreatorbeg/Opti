@@ -30,13 +30,13 @@ export async function getJson(url: string, init?: RequestInit) {
 export const postJson = (url: string, body: unknown, method = "POST") =>
   getJson(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-// Reads one of Claude's streams from /api/claude, calling onText with the text so far.
+// Reads one of Claude's streams from /api/claude (or /api/tutor), calling onText with the text so far.
 // text is null when it failed (err says why) or was stopped (err is empty).
 // A cut-short answer keeps its text and says so in err.
-export async function readStream(body: object, signal: AbortSignal, onText: (text: string) => void): Promise<{ text: string | null; err: string }> {
+export async function readStream(body: object, signal: AbortSignal, onText: (text: string) => void, url = "/api/claude"): Promise<{ text: string | null; err: string }> {
   let text = "";
   try {
-    const r = await fetch("/api/claude", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
     if (!r.ok || !r.body) {
       if (r.status === 401) location.replace("/login");
       const j = await r.json().catch(() => ({}));
