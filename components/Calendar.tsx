@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { getJson, postJson } from "@/lib/client";
-import { eventsOn, fromKey, lessonSubject, lessonsOn, longDate, monthGrid, monthName, startWeek, testsOn, weekGrid, weekName } from "@/lib/calendar";
+import { eventsOn, fromKey, lessonSubject, lessonsOn, slotsOf, longDate, monthGrid, monthName, startWeek, testsOn, weekGrid, weekName } from "@/lib/calendar";
 import { findSubject, type Subject, type SubjectCode } from "@/lib/subjects";
 import { daysUntil, whenText } from "@/lib/tests";
 import { dayKey } from "@/lib/time";
@@ -53,6 +53,8 @@ export default function Calendar(p: Props) {
   const grid = week ? weekGrid(wk) : monthGrid(view.y, view.m);
   const inMonth = (k: string) => week || fromKey(k).getMonth() === view.m;
   const title = week ? weekName(grid) : monthName(view.y, view.m);
+  // In Week, every day gets as many chip rows as the busiest one, so lesson periods line up across the week.
+  const chipRows = week ? Math.max(0, ...grid.map((k) => testsOn(tests, k).length + eventsOn(events, k).length)) : 0;
 
   const move = (step: number) => {
     if (!week) return setView((v) => { const d = new Date(v.y, v.m + step, 1); return { y: d.getFullYear(), m: d.getMonth() }; });
@@ -132,14 +134,16 @@ export default function Calendar(p: Props) {
                 </span>
               ))}
               {es.map((e) => <span key={e.id} className={"calchip ev k-" + e.kind.replace(" ", "")}>{e.name}</span>)}
+              {Array.from({ length: chipRows - ts.length - es.length }, (_, i) => <span key={"pad" + i} className="calchip pad" aria-hidden="true" />)}
               {week && ls.length > 0 && (
                 <span className="calles" aria-hidden="true">
-                  {ls.map((l) => {
-                    const s = lessonSubject(p.subjects, l);
+                  {slotsOf(ls).map((x) => {
+                    if (x.kind !== "lesson") return <span key={x.n} className={"slot " + x.kind}>{x.kind === "free" ? "Free" : ""}</span>;
+                    const s = lessonSubject(p.subjects, x.lesson);
                     return (
-                      <span key={l.n} style={{ "--subj": s?.color || "var(--line2)" } as React.CSSProperties}>
-                        {l.start && <small>{l.start}</small>}
-                        {l.subject}
+                      <span key={x.n} className="slot lesson" style={{ "--subj": s?.color || "var(--muted)", "--span": x.span } as React.CSSProperties}>
+                        <b>{x.lesson.subject}</b>
+                        <small>{[x.lesson.start, x.span > 1 ? `${x.span} lessons` : ""].filter(Boolean).join(" · ")}</small>
                       </span>
                     );
                   })}
@@ -148,10 +152,12 @@ export default function Calendar(p: Props) {
               {week && !ls.length && <span className="calnone">{off ? "Day off" : ""}</span>}
               {!week && ls.length > 0 && (
                 <span className="callessons" aria-hidden="true">
-                  {ls.map((l) => {
-                    const s = lessonSubject(p.subjects, l);
-                    return <i key={l.n} title={l.subject} style={{ background: s?.color || "var(--line2)" }}>{s?.code || l.subject.slice(0, 3)}</i>;
-                  })}
+                  <small>{ls.length} lessons</small>
+                  <span className="bar">
+                    {slotsOf(ls).map((x) => (
+                      <i key={x.n} className={x.kind} style={{ flexGrow: x.span, background: x.kind === "lesson" ? lessonSubject(p.subjects, x.lesson)?.color || "var(--muted)" : undefined }} />
+                    ))}
+                  </span>
                 </span>
               )}
             </button>
@@ -239,18 +245,21 @@ function DayPanel(p: Props & { k: string; tests: TestRow[]; events: EventRow[]; 
 
       {ls.length > 0 ? (
         <ul className="lessons">
-          {ls.map((l) => {
-            const s = lessonSubject(p.subjects, l);
-            return (
-              <li key={l.n}>
-                <span className="t">{span(l) || "#" + l.n}</span>
-                <span className={"sub" + (isMath(l.subject) ? " math" : "")}>
-                  {s && <span className="swatch" style={{ background: s.color, display: "inline-block", marginRight: 8 }} />}
-                  {l.subject}
-                </span>
-                <span className="rm">{l.room || ""}</span>
-              </li>
-            );
+          {slotsOf(ls).filter((x) => x.kind !== "empty").flatMap((x) => {
+            if (x.kind === "free") return [<li key={x.n} className="freep"><span className="t">{"#" + x.n}</span><span className="sub">Free period</span></li>];
+            return ls.filter((l) => l.n >= x.n && l.n < x.n + x.span).map((l) => {
+              const s = lessonSubject(p.subjects, l);
+              return (
+                <li key={l.n}>
+                  <span className="t">{span(l) || "#" + l.n}</span>
+                  <span className={"sub" + (isMath(l.subject) ? " math" : "")}>
+                    <span className="swatch" style={{ background: s?.color || "var(--muted)", display: "inline-block", marginRight: 8 }} />
+                    {l.subject}
+                  </span>
+                  <span className="rm">{l.room || ""}</span>
+                </li>
+              );
+            });
           })}
         </ul>
       ) : (
