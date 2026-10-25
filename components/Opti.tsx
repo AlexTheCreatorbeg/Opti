@@ -1369,7 +1369,7 @@ export default function Opti() {
               {res.tnote && <div className="msg warn" role="status">{res.tnote}</div>}
               {res.act === "solve" && res.map !== undefined ? (
                 <div className="wsopen">
-                  <p className="note">{busy ? "Building the solve map…" : res.map ? `Your solve map is ready: ${res.map.parts.length} ${res.map.parts.length === 1 ? "part" : "parts"}, ${res.map.theory.length} theory ${res.map.theory.length === 1 ? "note" : "notes"}.` : "No map this time."}</p>
+                  <p className="note">{busy ? "Building the solve map…" : res.map ? `Your solve map is ready: one method in ${res.map.steps.length} ${res.map.steps.length === 1 ? "step" : "steps"}${res.map.cases.length ? `, ${res.map.cases.length} special ${res.map.cases.length === 1 ? "case" : "cases"}` : ""}, ${res.map.parts.length} ${res.map.parts.length === 1 ? "part" : "parts"}.` : "No map this time."}</p>
                   <button className="btn" type="button" onClick={() => setWsOpen(true)}>Open map</button>
                 </div>
               ) : res.act === "solve" && (res.view === "answer" || busy) ? (
