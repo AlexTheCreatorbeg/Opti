@@ -176,6 +176,8 @@ async function queryAll(db: string, body: Record<string, unknown>): Promise<Page
   return out;
 }
 
+const EXTRA = "Extra practice";
+
 const toTask = (p: PageObj): TaskRow => ({
   id: p.id,
   url: p.url,
@@ -184,8 +186,20 @@ const toTask = (p: PageObj): TaskRow => ({
   page: (p.properties.Page?.number as number | null | undefined) ?? null,
   exercise: txt(p.properties.Exercise),
   status: (sel(p.properties.Status) || "To do") as TaskStatus,
+  // Stored the other way round, as "Extra practice", so rows from before (and rows typed
+  // into Notion by hand) stay homework.
+  assigned: p.properties[EXTRA]?.checkbox !== true,
   added: Date.parse(p.created_time),
 });
+
+let extraReady = false;
+
+// The Homework database gets its "Extra practice" column once; adding it again does nothing.
+async function homeworkReady() {
+  if (extraReady) return;
+  await call(`/databases/${HOMEWORK_DB}`, "PATCH", { properties: { [EXTRA]: { checkbox: {} } } });
+  extraReady = true;
+}
 
 // Oldest first, so the last task of a subject is the newest homework.
 export async function listTasks(): Promise<TaskRow[]> {
@@ -213,7 +227,8 @@ async function appendBlocks(pageId: string, blocks: NBlock[]) {
   for (let i = 0; i < list.length; i += 100) await call(`/blocks/${pageId}/children`, "PATCH", { children: list.slice(i, i + 100) });
 }
 
-export async function createTask(t: { subject: SubjectCode; title: string; page: number | null; exercise: string; md: string; imageUpload?: string | null }): Promise<TaskRow> {
+export async function createTask(t: { subject: SubjectCode; title: string; page: number | null; exercise: string; md: string; assigned: boolean; imageUpload?: string | null }): Promise<TaskRow> {
+  await homeworkReady();
   const p = (await call("/pages", "POST", {
     parent: { database_id: HOMEWORK_DB },
     properties: {
@@ -222,6 +237,7 @@ export async function createTask(t: { subject: SubjectCode; title: string; page:
       Page: { number: t.page },
       Exercise: { rich_text: plainRt(t.exercise) },
       Status: { select: { name: "To do" } },
+      [EXTRA]: { checkbox: !t.assigned },
     },
   })) as unknown as PageObj;
   const blocks = mdToBlocks(t.md);
@@ -237,6 +253,12 @@ export async function setTaskStatus(id: string, status: TaskStatus) {
       "Done on": { date: status === "Done" ? { start: new Date().toISOString().slice(0, 10) } : null },
     },
   });
+}
+
+// Moves a task between homework and extra practice.
+export async function setTaskAssigned(id: string, assigned: boolean) {
+  await homeworkReady();
+  await call(`/pages/${id}`, "PATCH", { properties: { [EXTRA]: { checkbox: !assigned } } });
 }
 
 // The photos on a page, downloaded so Claude can look at them.
