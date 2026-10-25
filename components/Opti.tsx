@@ -84,7 +84,7 @@ const HASH: Record<string, Tab> = { "#settings": "settings", "#home": "home", "#
 const HASH_REV: Record<string, RevView> = { "#tests": "tests", "#flashcards": "cards", "#cards": "cards" };
 
 const SETUP_MSG = "Opti needs its keys. Add ANTHROPIC_API_KEY and NOTION_TOKEN to .env.local (see .env.example), then restart the dev server.";
-const MATERIAL_LABEL: Record<MaterialKind, string> = { homework: "Homework from photo", book: "Study book page", text: "Pasted text" };
+const MATERIAL_LABEL: Record<MaterialKind, string> = { homework: "Homework from photo", material: "Study material" };
 const KIND_LABEL ={ formulas: "Formulas", conspect: "Conspect", cards: "Flashcards", solution: "Solution", review: "Test review", mock: "Practice test", theory: "Theory" } as const;
 
 interface Result {

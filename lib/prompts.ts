@@ -98,10 +98,10 @@ export function photoLine(kind: "attached" | "extra" | "figures" | null) {
   if (kind === "figures") return "\n\nThe photo(s) above show this task's drawings, graphs or tables from the textbook. Read the values you need from them.";
   return "";
 }
-// Material from the Add sheet: homework, a study book page or any text, in photos
-// and/or pasted text. It stands in for the Notion page.
-export type MaterialKind = "homework" | "book" | "text";
-const MATERIAL_WHAT: Record<MaterialKind, string> = { homework: "their homework", book: "a page from their study book", text: "some study material" };
+// Material from the Add sheet: homework, or study material (a study book page, class notes
+// or any text), in photos and/or pasted text. It stands in for the Notion page.
+export type MaterialKind = "homework" | "material";
+const MATERIAL_WHAT: Record<MaterialKind, string> = { homework: "their homework", material: "study material (a study book page, class notes or any text)" };
 export function materialLine(kind: MaterialKind, text: string, photos: number) {
   const t = text.trim();
   const where = photos && t ? "in the photo(s) above and the text below" : photos ? "in the photo(s) above" : "below";
