@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { eventsOn, fromKey, lessonSubject, lessonsOn, testsOn } from "@/lib/calendar";
+import { eventsOn, fromKey, testsOn } from "@/lib/calendar";
 import { ACT_NAME, featureInfo, type Act, type Mode, type Subject, type SubjectCode } from "@/lib/subjects";
 import { DAY, dayKey, dur, shortDate, weekStart } from "@/lib/time";
-import { span, toMin, type Day } from "@/lib/timetable";
 import type { EventRow, NoteKind, NoteRow, Session, TaskRow, TestRow } from "@/lib/types";
 import Prose from "./Prose";
 
@@ -19,16 +18,6 @@ const THEORY: NoteKind[] = ["formulas", "conspect", "review"];
 const greeting = (h: number) => (h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening");
 const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
-// "p. 59: 11, 12 · p. 60: 3": a subject's open homework, by textbook page.
-function pagesLine(rows: TaskRow[]) {
-  const byPage = new Map<string, string[]>();
-  for (const t of rows) {
-    const key = t.page != null ? `p. ${t.page}` : "";
-    byPage.set(key, [...(byPage.get(key) || []), (t.exercise || "").trim() || t.title]);
-  }
-  return [...byPage].map(([pg, exs]) => (pg ? `${pg}: ` : "") + exs.join(", ")).join(" · ");
-}
-
 // A note's name without the textbook page and exercise it came from: "59 psl., 11 · Vieta's formulas" -> "Vieta's formulas".
 const theoryName = (title: string) => title.split(" · ").filter((p) => !/\b(psl|p)\.|^\d+(\s*,\s*\d+)*$/i.test(p.trim())).join(" · ").trim();
 
@@ -40,26 +29,23 @@ export default function Dashboard(props: {
   tasks: TaskRow[] | null; // this mode's; null while Notion loads
   notionOk: boolean;
   sessions: Session[]; // this mode's
-  tt: Day[] | null;
   notes: NoteRow[] | null; // this mode's
   noteKinds: Record<NoteKind, string>;
   last: { title: string; subject: SubjectCode } | null; // the last answer on this device
   busy: boolean;
-  dueCards: number;
+  newCards: number; // flashcards not studied yet
   onTab: (t: DashTab) => void;
   onCalendar: (day: string) => void; // the Calendar, open on that day
-  onTimetable: () => void; // the weekly timetable, to add or change it
   onOpen: (code: SubjectCode) => void;
   onLearn: (code: SubjectCode, ask: string, act: Act) => void;
   onAsk: (code: SubjectCode, ask: string) => void; // opens a topic with the request filled in
   onNew: (name?: string) => void;
-  onAddHomework: () => void;
   onShowLast: () => void;
   tests: TestRow[]; // this mode's
   events: EventRow[];
   onOpenTest: (id: string) => void;
 }) {
-  const { mode, subjects, tasks, sessions, tt, notes } = props;
+  const { mode, subjects, tasks, sessions, notes } = props;
   const explore = mode === "explore";
   const [now] = useState(() => Date.now()); // the pane remounts on every visit, so this stays fresh
   const date = new Date(now);
@@ -84,7 +70,25 @@ export default function Dashboard(props: {
         <p className="note">{sub}</p>
       </div>
 
-      {explore ? (
+      {!explore && <WeekStrip now={now} subjects={subjects} tests={props.tests} events={props.events} onDay={props.onCalendar} onOpenTest={props.onOpenTest} />}
+
+      {(!explore || subjects.length > 0) && (
+        <div className={"dashkpis" + (explore ? " two" : "")}>
+          {!explore && (
+            <button type="button" className="card dkpi" onClick={() => props.onTab("tests")}>
+              <h2>Upcoming tests</h2><b className="v">{upcoming.length}</b><small className="note d">{upcoming[0] ? `Next: ${upcoming[0].subject} · ${upcoming[0].name}` : "None planned"}</small>
+            </button>
+          )}
+          <button type="button" className="card dkpi" onClick={() => props.onTab("stats")}>
+            <h2>Studied this week</h2><b className="v">{dur(week)}</b><small className="note d">Progress</small>
+          </button>
+          <button type="button" className="card dkpi" onClick={() => props.onTab("cards")}>
+            <h2>New flashcards</h2><b className="v">{props.newCards}</b><small className="note d">to practise · Revise</small>
+          </button>
+        </div>
+      )}
+
+      {explore && (
         <>
           {!subjects.length && (
             <div className="card learnbox welcome">
@@ -103,36 +107,11 @@ export default function Dashboard(props: {
           <LearnBox subjects={subjects} busy={props.busy} onLearn={props.onLearn} onNew={props.onNew} />
           {subjects.length > 0 && <KeepLearning sessions={sessions} byCode={byCode} last={lastHere} onShowLast={props.onShowLast} onAsk={props.onAsk} />}
         </>
-      ) : (
-        <>
-          <WeekStrip now={now} subjects={subjects} tests={props.tests} events={props.events} onDay={props.onCalendar} onOpenTest={props.onOpenTest} />
-          <div className="dashgrid even">
-            <MiniTimetable now={now} tt={tt} events={props.events} subjects={subjects} onCalendar={props.onCalendar} onTimetable={props.onTimetable} />
-            <HomeworkSummary subjects={subjects} tasks={tasks} notionOk={props.notionOk} onOpen={props.onOpen} onAdd={props.onAddHomework} />
-          </div>
-        </>
       )}
+
+      {(!explore || subjects.length > 0) && <SubjectTiles explore={explore} subjects={subjects} tasks={tasks} sessions={sessions} now={now} notionOk={props.notionOk} onOpen={props.onOpen} onNew={props.onNew} onAll={() => props.onTab("subjects")} />}
 
       {(!explore || subjects.length > 0) && <RecentTheory notes={notes} byCode={byCode} kinds={props.noteKinds} onNotebook={() => props.onTab("notes")} />}
-
-      {(!explore || subjects.length > 0) && (
-        <div className="dashkpis">
-          <button type="button" className="card dkpi" onClick={() => props.onTab("stats")}>
-            <h2>This week</h2><b className="v">{dur(week)}</b><small className="note d">studied · Progress</small>
-          </button>
-          <button type="button" className="card dkpi" onClick={() => props.onTab("cards")}>
-            <h2>Flashcards</h2><b className="v">{props.dueCards}</b><small className="note d">due now · Revise</small>
-          </button>
-          {!explore && (
-            <button type="button" className="card dkpi" onClick={() => props.onTab("tests")}>
-              <h2>Tests</h2><b className="v">{upcoming.length}</b><small className="note d">coming up · Revise</small>
-            </button>
-          )}
-          <button type="button" className="card dkpi" onClick={() => props.onTab("subjects")}>
-            <h2>{explore ? "Topics" : "Subjects"}</h2><b className="v">{subjects.length}</b><small className="note d">{explore ? "you're learning" : "this year"}</small>
-          </button>
-        </div>
-      )}
     </section>
   );
 }
@@ -171,81 +150,39 @@ function WeekStrip({ now, subjects, tests, events, onDay, onOpenTest }: { now: n
   );
 }
 
-// Today's and tomorrow's lessons, from the timetable (a day off shows no lessons).
-function MiniTimetable({ now, tt, events, subjects, onCalendar, onTimetable }: { now: number; tt: Day[] | null; events: EventRow[]; subjects: Subject[]; onCalendar: (day: string) => void; onTimetable: () => void }) {
-  const today = dayKey(now), tomorrow = dayKey(new Date(now).setHours(12, 0, 0, 0) + DAY);
-  const d = new Date(now);
-  const nm = d.getHours() * 60 + d.getMinutes();
-  if (!tt?.length)
-    return (
-      <div className="card">
-        <div className="outhead"><h2>Lessons</h2></div>
-        <div className="empty">
-          <p className="note">Add your timetable and Opti shows today&apos;s and tomorrow&apos;s lessons here.</p>
-          <button className="btn ghost sm" type="button" onClick={onTimetable}>Add timetable</button>
-        </div>
-      </div>
-    );
+// Every subject (or topic) as a tile: its homework left, or its study time this week.
+function SubjectTiles({ explore, subjects, tasks, sessions, now, notionOk, onOpen, onNew, onAll }: { explore: boolean; subjects: Subject[]; tasks: TaskRow[] | null; sessions: Session[]; now: number; notionOk: boolean; onOpen: (code: SubjectCode) => void; onNew: () => void; onAll: () => void }) {
+  const week = sessions.filter((x) => x.start >= weekStart(now));
   return (
     <div className="card">
-      <div className="outhead"><h2>Lessons</h2><button className="linkbtn" type="button" onClick={() => onCalendar(today)}>Calendar</button></div>
-      <div className="minitt">
-        {[["Today", today], ["Tomorrow", tomorrow]].map(([label, k]) => {
-          const ls = lessonsOn(tt, events, k);
-          const off = eventsOn(events, k).find((e) => e.kind === "Day off");
+      <div className="outhead">
+        <h2>{explore ? "Your topics" : "Subjects"}</h2>
+        <button className="linkbtn" type="button" onClick={onAll}>Open {explore ? "topics" : "subjects"}</button>
+      </div>
+      <div className="dsubjects">
+        {subjects.map((s) => {
+          const mine = (tasks || []).filter((t) => t.subject === s.code);
+          const done = mine.filter((t) => t.status === "Done").length;
+          const wk = week.filter((x) => x.subject === s.code).reduce((t, x) => t + x.ms, 0);
+          const line = explore
+            ? wk ? `${dur(wk)} this week` : "Not studied this week"
+            : !tasks ? "…" : mine.length ? (mine.length - done ? `${mine.length - done} to do` : "All done") : "No homework";
           return (
-            <div key={k}>
-              <h3>{label}</h3>
-              {ls.length ? (
-                <ul className="lessons">
-                  {ls.map((l) => {
-                    const s = toMin(l.start), e = toMin(l.end) ?? (s != null ? s + 45 : null);
-                    const cur = k === today && s != null && e != null && nm >= s && nm < e;
-                    const done = k === today && e != null && nm >= e;
-                    return (
-                      <li key={l.n} className={cur ? "cur" : done ? "done" : ""}>
-                        <span className="t">{span(l) || l.n + "."}</span>
-                        <span className="sub"><span className="swatch" style={{ background: lessonSubject(subjects, l)?.color || "var(--line2)" }} />{l.subject}{cur && <span className="nowtag">Now</span>}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <p className="note">{off ? `No lessons: ${off.name}.` : "No lessons."}</p>
+            <button type="button" className="dsubj" key={s.code} style={{ "--subj": s.color } as React.CSSProperties} onClick={() => onOpen(s.code)}>
+              <span className="code">{s.code}</span>
+              <span className="name">{s.name}</span>
+              {!explore && mine.length > 0 && (
+                <span className="prog" role="img" aria-label={`${done} of ${mine.length} done`}><span style={{ width: Math.round((done / mine.length) * 100) + "%" }} /></span>
               )}
-            </div>
+              <span className="st">{line}</span>
+            </button>
           );
         })}
+        <button type="button" className="dsubj add" disabled={!notionOk} onClick={() => onNew()}>
+          <span className="plus" aria-hidden="true">+</span>
+          <span className="name">New {explore ? "topic" : "subject"}</span>
+        </button>
       </div>
-    </div>
-  );
-}
-
-// The homework there is right now: which subjects, how many tasks, and their pages and exercises.
-function HomeworkSummary({ subjects, tasks, notionOk, onOpen, onAdd }: { subjects: Subject[]; tasks: TaskRow[] | null; notionOk: boolean; onOpen: (code: SubjectCode) => void; onAdd: () => void }) {
-  const rows = subjects
-    .map((s) => ({ s, open: (tasks || []).filter((t) => t.subject === s.code && t.status !== "Done").sort((a, b) => (a.page ?? 1e9) - (b.page ?? 1e9) || a.added - b.added) }))
-    .filter((r) => r.open.length)
-    .sort((a, b) => b.open.length - a.open.length);
-  const total = rows.reduce((t, r) => t + r.open.length, 0);
-  return (
-    <div className="card">
-      <div className="outhead"><h2>Homework{total ? ` · ${total}` : ""}</h2><button className="linkbtn" type="button" onClick={onAdd}>Add homework</button></div>
-      {!notionOk ? <p className="note">Notion isn&apos;t connected, so homework can&apos;t load.</p>
-        : !tasks ? <p className="note">Checking your homework…</p>
-        : rows.length ? (
-          <ul className="hwlist">
-            {rows.map(({ s, open }) => (
-              <li key={s.code}>
-                <button type="button" className="hwrow" onClick={() => onOpen(s.code)}>
-                  <span className="swatch" style={{ background: s.color }} />
-                  <span className="txt"><b>{s.code} · {plural(open.length, "task")}</b><small>{pagesLine(open)}</small></span>
-                  <span className="go" aria-hidden="true">→</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="note">{tasks.length ? "Everything is done. Add new homework when you get it." : "No homework yet. Take a photo of the exercises and Opti saves them for you."}</p>}
     </div>
   );
 }

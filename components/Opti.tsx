@@ -1184,20 +1184,17 @@ export default function Opti() {
           tasks={tasks && tasks.filter((t) => inMode(t.subject))}
           notionOk={!svc || svc.notion}
           sessions={sessions.filter((x) => inMode(x.subject))}
-          tt={tt}
           notes={notes && notes.filter((x) => inMode(x.subject))}
           noteKinds={KIND_LABEL}
           last={lastRes && (lastRes.text || lastRes.cards.length) ? { title: lastRes.title + (lastRes.task ? " · " + lastRes.task : ""), subject: lastRes.subject } : savedRef.current && inMode(savedRef.current.subject) ? { title: savedRef.current.title + (savedRef.current.task ? " · " + savedRef.current.task : ""), subject: savedRef.current.subject } : null}
           busy={busy}
-          dueCards={tab === "home" ? (loadCache() || []).filter((c) => !c.suspended && c.state !== "new" && c.due <= Date.now()).length : 0}
+          newCards={tab === "home" ? (loadCache() || []).filter((c) => !c.suspended && c.state === "new").length : 0}
           onTab={goTab}
           onCalendar={(day) => { setTtOpen(false); goTab("timetable"); setCalDay(day); }}
-          onTimetable={() => { setTtOpen(true); goTab("timetable"); }}
           onOpen={(c) => openSubject(c)}
           onLearn={(c, ask, act) => startFromHome(c, [], act, ask)}
           onAsk={(c, ask) => openSubject(c, ask)}
           onNew={newSubject}
-          onAddHomework={openAdd}
           onShowLast={showLast}
           tests={explore ? [] : (tests || []).filter((t) => inMode(t.subject))}
           events={explore ? [] : events || []}
