@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { getJson, postJson } from "@/lib/client";
-import { eventsOn, fromKey, lessonSubject, lessonsOn, longDate, monthGrid, monthName, testsOn } from "@/lib/calendar";
+import { eventsOn, fromKey, lessonSubject, lessonsOn, longDate, monthGrid, monthName, startWeek, testsOn, weekGrid, weekName } from "@/lib/calendar";
 import { findSubject, type Subject, type SubjectCode } from "@/lib/subjects";
 import { daysUntil, whenText } from "@/lib/tests";
 import { dayKey } from "@/lib/time";
@@ -36,25 +36,41 @@ interface Props {
   onEvents: (f: (cur: EventRow[]) => EventRow[]) => void;
   onOpenTest: (id: string) => void;
   onTimetable: () => void; // shows the weekly timetable, where it can be changed
+  start?: string | null; // the day to open on (YYYY-MM-DD); today when unset
 }
 
 export default function Calendar(p: Props) {
   const [today] = useState(() => dayKey(Date.now())); // the pane remounts on every visit, so this stays fresh
-  const [sel, setSel] = useState(today);
-  const [view, setView] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
+  const [sel, setSel] = useState(() => p.start || startWeek(today)); // on a weekend, Monday is the next day with lessons
+  const [mode, setMode] = useState<"week" | "month">("week");
+  const [view, setView] = useState(() => { const d = fromKey(p.start || today); return { y: d.getFullYear(), m: d.getMonth() }; });
+  const [wk, setWk] = useState(() => p.start || startWeek(today)); // any day of the week shown in Week
   const [form, setForm] = useState<{ kind: Kind; event: EventRow | null } | null>(null);
 
   const tests = (p.tests || []).filter((t) => t.date && findSubject(p.subjects, t.subject));
   const events = p.events || [];
-  const grid = monthGrid(view.y, view.m);
-  const inMonth = (k: string) => fromKey(k).getMonth() === view.m;
+  const week = mode === "week";
+  const grid = week ? weekGrid(wk) : monthGrid(view.y, view.m);
+  const inMonth = (k: string) => week || fromKey(k).getMonth() === view.m;
+  const title = week ? weekName(grid) : monthName(view.y, view.m);
 
-  const move = (step: number) => setView((v) => { const d = new Date(v.y, v.m + step, 1); return { y: d.getFullYear(), m: d.getMonth() }; });
+  const move = (step: number) => {
+    if (!week) return setView((v) => { const d = new Date(v.y, v.m + step, 1); return { y: d.getFullYear(), m: d.getMonth() }; });
+    const d = fromKey(wk);
+    d.setDate(d.getDate() + 7 * step);
+    setWk(dayKey(d.getTime()));
+  };
   const pick = (k: string) => {
     setSel(k);
     setForm(null);
+    setWk(k);
     const d = fromKey(k);
-    if (d.getMonth() !== view.m) setView({ y: d.getFullYear(), m: d.getMonth() });
+    if (d.getMonth() !== view.m || d.getFullYear() !== view.y) setView({ y: d.getFullYear(), m: d.getMonth() });
+  };
+  // Switching keeps the picked day in view.
+  const switchTo = (m: "week" | "month") => {
+    setMode(m);
+    pick(sel);
   };
   const goToday = () => pick(today);
 
@@ -83,9 +99,13 @@ export default function Calendar(p: Props) {
           <p className="note">Your lessons every day, with tests and school events. Pick a day to add something.</p>
         </div>
         <div className="calnav">
-          <button className="btn ghost sm" type="button" aria-label="Previous month" onClick={() => move(-1)}>‹</button>
-          <b aria-live="polite">{monthName(view.y, view.m)}</b>
-          <button className="btn ghost sm" type="button" aria-label="Next month" onClick={() => move(1)}>›</button>
+          <div className="seg" role="group" aria-label="Show">
+            <button type="button" aria-pressed={week} onClick={() => switchTo("week")}>Week</button>
+            <button type="button" aria-pressed={!week} onClick={() => switchTo("month")}>Month</button>
+          </div>
+          <button className="btn ghost sm" type="button" aria-label={week ? "Previous week" : "Previous month"} onClick={() => move(-1)}>‹</button>
+          <b aria-live="polite">{title}</b>
+          <button className="btn ghost sm" type="button" aria-label={week ? "Next week" : "Next month"} onClick={() => move(1)}>›</button>
           <button className="btn ghost sm" type="button" onClick={goToday}>Today</button>
           <button className="btn ghost sm" type="button" onClick={p.onTimetable}>Timetable</button>
         </div>
@@ -94,8 +114,8 @@ export default function Calendar(p: Props) {
       {p.err && <div className="msg bad" role="alert">{p.err}</div>}
       {!p.tt?.length && <p className="note">Add your timetable with the Timetable button and every school day shows its lessons.</p>}
 
-      <div className="calgrid" role="grid" aria-label={monthName(view.y, view.m)} onKeyDown={onGridKey}>
-        {WEEKDAYS.map((w) => <span key={w} className="calwd" role="columnheader">{w}</span>)}
+      <div className={"calgrid" + (week ? " wk" : "")} role="grid" aria-label={title} onKeyDown={onGridKey}>
+        {!week && WEEKDAYS.map((w) => <span key={w} className="calwd" role="columnheader">{w}</span>)}
         {grid.map((k) => {
           const ts = testsOn(tests, k);
           const es = eventsOn(events, k);
@@ -105,14 +125,28 @@ export default function Calendar(p: Props) {
           const label = [longDate(k), ts.length ? `${ts.length} ${ts.length === 1 ? "test" : "tests"}` : "", es.map((e) => e.name).join(", "), ls.length ? `${ls.length} lessons` : ""].filter(Boolean).join(", ");
           return (
             <button key={k} id={"cal-" + k} type="button" role="gridcell" className={cls} aria-selected={k === sel} aria-label={label} tabIndex={k === sel ? 0 : -1} onClick={() => pick(k)}>
-              <span className="num">{fromKey(k).getDate()}</span>
+              {week ? <span className="num"><small>{WEEKDAYS[(fromKey(k).getDay() + 6) % 7]}</small> {fromKey(k).getDate()}</span> : <span className="num">{fromKey(k).getDate()}</span>}
               {ts.map((t) => (
                 <span key={t.id} className={"calchip test" + (t.status === "Done" ? " done" : "")} style={{ "--subj": findSubject(p.subjects, t.subject)?.color } as React.CSSProperties}>
                   <i>{t.subject}</i> {t.name}
                 </span>
               ))}
               {es.map((e) => <span key={e.id} className={"calchip ev k-" + e.kind.replace(" ", "")}>{e.name}</span>)}
-              {ls.length > 0 && (
+              {week && ls.length > 0 && (
+                <span className="calles" aria-hidden="true">
+                  {ls.map((l) => {
+                    const s = lessonSubject(p.subjects, l);
+                    return (
+                      <span key={l.n} style={{ "--subj": s?.color || "var(--line2)" } as React.CSSProperties}>
+                        {l.start && <small>{l.start}</small>}
+                        {l.subject}
+                      </span>
+                    );
+                  })}
+                </span>
+              )}
+              {week && !ls.length && <span className="calnone">{off ? "Day off" : ""}</span>}
+              {!week && ls.length > 0 && (
                 <span className="callessons" aria-hidden="true">
                   {ls.map((l) => {
                     const s = lessonSubject(p.subjects, l);
