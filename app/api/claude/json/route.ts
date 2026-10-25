@@ -1,6 +1,7 @@
 import { claude, errorCode, hasClaudeKey, MODEL } from "@/lib/claude";
 import { photoContent, type UserContent } from "@/lib/photoContent";
 import { TIMETABLE_PROMPT } from "@/lib/prompts";
+import { PHYS_SOLVE_SCHEMA } from "@/lib/physSolve";
 import { SOLVE_MAP_SCHEMA } from "@/lib/solveMap";
 
 // Vercel's free plan stops a request after 300 s (its maximum); long Claude answers need all of it.
@@ -170,14 +171,15 @@ type ImageType = (typeof IMAGE_TYPES)[number];
 export async function POST(req: Request) {
   if (!hasClaudeKey()) return Response.json({ code: "no_key" }, { status: 503 });
   const b = (await req.json().catch(() => ({}))) as { kind?: string; prompt?: string; image?: string; mediaType?: string; images?: unknown; pagePhotos?: unknown; effort?: string };
-  // Solve Map follows Solve's speed setting; naming notes is quick; everything else thinks at "medium".
-  const effort = b.kind === "solvemap" && (b.effort === "low" || b.effort === "high") ? b.effort : b.kind === "names" ? "low" : "medium";
+  // Solve Map and Physics Solve follow Solve's speed setting; naming notes is quick; everything else thinks at "medium".
+  const solve = b.kind === "solvemap" || b.kind === "physsolve";
+  const effort = solve && (b.effort === "low" || b.effort === "high") ? b.effort : b.kind === "names" ? "low" : "medium";
 
   let content: UserContent;
-  let schema: (typeof SCHEMAS)[keyof typeof SCHEMAS] | typeof SOLVE_MAP_SCHEMA;
-  if (b.kind === "solvemap" && typeof b.prompt === "string") {
+  let schema: (typeof SCHEMAS)[keyof typeof SCHEMAS] | typeof SOLVE_MAP_SCHEMA | typeof PHYS_SOLVE_SCHEMA;
+  if (solve && typeof b.prompt === "string") {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
-    schema = SOLVE_MAP_SCHEMA;
+    schema = b.kind === "solvemap" ? SOLVE_MAP_SCHEMA : PHYS_SOLVE_SCHEMA;
   } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "words" || b.kind === "vocab" || b.kind === "topics" || b.kind === "theory" || b.kind === "names") && typeof b.prompt === "string") {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     schema = SCHEMAS[b.kind];
@@ -196,7 +198,7 @@ export async function POST(req: Request) {
     const msg = await claude().beta.messages.stream(
       {
         model: MODEL,
-        max_tokens: b.kind === "solvemap" ? 32000 : 16000,
+        max_tokens: solve ? 32000 : 16000,
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
         output_config: { effort, format: { type: "json_schema", schema } },

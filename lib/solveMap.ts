@@ -1,19 +1,23 @@
 // Solve Map: a maths exercise as a graph of bubbles, like Obsidian's graph view.
-// The exercise's condition sits above the map. One merged METHOD (main formulas and
-// a general solution for every part) is the bubble in the middle; opening it splits
-// it into the special cases, each with its own extra theory and extra solution. The
-// parts hang off the method or their case, holding only the answer to check against.
+// The exercise sits above the map: its condition, then each part in its own block.
+// One merged METHOD is the "General solution" bubble in the middle: a really simple
+// example solved the easy way, the main theory built on that example, and the general
+// steps. Opening it splits it into the special cases, each with its own extra theory
+// and extra solution. The parts hang off the method or their case, holding only the
+// answer to check against.
 // Claude returns it as JSON (see solveMapPrompt); SolveMap.tsx draws it.
 
 import { PART_HEAD } from "./solveParts";
 
-export interface MapStep { id: string; label: string; text: string }
+export interface MapStep { id: string; label: string; text: string; example: string } // example: this step in the simple example
 export interface MapCase { id: string; label: string; step: string; when: string; theory: string; steps: string[] }
-export interface MapPart { id: string; label: string; case: string; key: string; answer: string }
+export interface MapPart { id: string; label: string; text: string; case: string; key: string; answer: string } // label: "a)", text: the part as written
 export interface SolveMap {
   title: string;
-  exercise: string; // the condition, as written, with LaTeX
-  method: { label: string; idea: string; formulas: string[] };
+  exercise: string; // the condition, as written, with LaTeX, without the parts
+  // example: a really simple exercise of the same kind, exampleSteps: it solved the easy
+  // way, idea: the main theory explained on that example
+  method: { label: string; example: string; exampleSteps: string[]; idea: string; formulas: string[] };
   steps: MapStep[];
   cases: MapCase[];
   parts: MapPart[];
@@ -35,10 +39,10 @@ export const SOLVE_MAP_SCHEMA = {
     error: { type: ["string", "null"] },
     title: str,
     exercise: str,
-    method: obj({ label: str, idea: str, formulas: strs }),
-    steps: { type: "array", items: obj({ id: str, label: str, text: str }) },
+    method: obj({ label: str, example: str, exampleSteps: strs, idea: str, formulas: strs }),
+    steps: { type: "array", items: obj({ id: str, label: str, text: str, example: str }) },
     cases: { type: "array", items: obj({ id: str, label: str, step: str, when: str, theory: str, steps: strs }) },
-    parts: { type: "array", items: obj({ id: str, label: str, case: str, key: str, answer: str }) },
+    parts: { type: "array", items: obj({ id: str, label: str, text: str, case: str, key: str, answer: str }) },
   },
   required: ["error", "title", "exercise", "method", "steps", "cases", "parts"],
   additionalProperties: false,
@@ -72,24 +76,43 @@ export function cleanMap(x: unknown): SolveMap | null {
     const seen = new Set<string>();
     return xs.filter((t) => t.id && !seen.has(t.id) && seen.add(t.id));
   };
-  const steps = uniq(recs(o.steps).map((t, i) => ({ id: s(t.id) || "s" + (i + 1), label: s(t.label), text: s(t.text) })).filter((t) => t.label || t.text))
+  const steps = uniq(recs(o.steps).map((t, i) => ({ id: s(t.id) || "s" + (i + 1), label: s(t.label), text: s(t.text), example: s(t.example) })).filter((t) => t.label || t.text))
     .map((t) => ({ ...t, label: t.label || plain(t.text).slice(0, 40) }));
   const stepIds = new Set(steps.map((t) => t.id));
   const cases = uniq(recs(o.cases).map((c) => ({ id: s(c.id), label: s(c.label), step: s(c.step), when: s(c.when), theory: s(c.theory), steps: list(c.steps) })))
     .filter((c) => c.label && (c.theory || c.steps.length))
     .map((c) => ({ ...c, step: stepIds.has(c.step) ? c.step : "" }));
   const caseIds = new Set(cases.map((c) => c.id));
-  const parts = uniq(recs(o.parts).map((p, i) => ({ id: s(p.id) || String.fromCharCode(97 + i), label: s(p.label), case: s(p.case), key: s(p.key), answer: s(p.answer) })))
-    .filter((p) => p.label || p.answer)
+  const parts = uniq(recs(o.parts).map((p, i) => ({ id: s(p.id) || String.fromCharCode(97 + i), label: s(p.label), text: s(p.text), case: s(p.case), key: s(p.key), answer: s(p.answer) })))
+    .filter((p) => p.label || p.text || p.answer)
+    .map((p) => ({ ...p, label: p.label || p.id + ")" }))
     .map((p) => ({ ...p, case: caseIds.has(p.case) ? p.case : "" }));
   if (!steps.length && !parts.length) return null;
   return {
     title: s(o.title) || "Solve map",
     exercise: s(o.exercise),
-    method: { label: s(m.label) || "Metodas", idea: s(m.idea), formulas: list(m.formulas) },
+    method: { label: s(m.label) || "Metodas", example: s(m.example), exampleSteps: list(m.exampleSteps), idea: s(m.idea), formulas: list(m.formulas) },
     steps,
     cases,
     parts,
+  };
+}
+
+// The exercise split into its condition and its parts ("a) …", "b) …" or "1) …"),
+// for the exercise section while the map is still being written. A text with fewer
+// than two parts in order stays whole.
+export function splitExercise(text: string): { condition: string; parts: { label: string; text: string }[] } {
+  const marks = [...text.matchAll(/(^|\s)([a-h]|[1-9])\)\s+/g)];
+  const keep: RegExpMatchArray[] = [];
+  for (const m of marks) {
+    const want = keep.length ? String.fromCharCode(keep[keep.length - 1][2].charCodeAt(0) + 1) : null;
+    if (want ? m[2] === want : m[2] === "a" || m[2] === "1") keep.push(m);
+  }
+  if (keep.length < 2) return { condition: text.trim(), parts: [] };
+  const at = (m: RegExpMatchArray) => m.index! + m[1].length;
+  return {
+    condition: text.slice(0, at(keep[0])).trim(),
+    parts: keep.map((m, i) => ({ label: m[2] + ")", text: text.slice(at(m) + m[0].length - m[1].length, i + 1 < keep.length ? at(keep[i + 1]) : undefined).trim() })),
   };
 }
 
@@ -118,10 +141,11 @@ export function mapToMd(m: SolveMap): string {
   const cases = m.cases.map((c) => `### ${c.label}\n${c.when ? `*${c.when}*\n\n` : ""}${c.theory}${c.steps.length ? "\n\n" + numbered(c.steps) : ""}`).join("\n\n");
   return [
     PART_HEAD.exercise,
-    m.exercise || m.parts.map((p) => p.label).join("\n\n"),
+    [m.exercise, ...m.parts.map((p) => `**${p.label}** ${p.text}`)].filter(Boolean).join("\n\n"),
     "",
     PART_HEAD.formulas,
     `### ${m.method.label}`,
+    m.method.example ? `**Paprastas pavyzdys:** ${m.method.example}\n\n${numbered(m.method.exampleSteps)}\n` : "",
     m.method.idea,
     "",
     m.method.formulas.map((f) => `- ${f}`).join("\n"),
