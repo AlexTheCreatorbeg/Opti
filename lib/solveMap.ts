@@ -1,8 +1,8 @@
 // Solve Map: a maths exercise as a graph of bubbles, like Obsidian's graph view.
-// One merged METHOD solves every part: it sits in the middle with its steps chained
-// off it. Where some parts need something extra, a case branches off the step it
-// changes, with its own extra theory and extra solution. The parts hang off the
-// method or their case, holding only the answer to check against.
+// The exercise's condition sits above the map. One merged METHOD (main formulas and
+// a general solution for every part) is the bubble in the middle; opening it splits
+// it into the special cases, each with its own extra theory and extra solution. The
+// parts hang off the method or their case, holding only the answer to check against.
 // Claude returns it as JSON (see solveMapPrompt); SolveMap.tsx draws it.
 
 import { PART_HEAD } from "./solveParts";
@@ -12,7 +12,8 @@ export interface MapCase { id: string; label: string; step: string; when: string
 export interface MapPart { id: string; label: string; case: string; key: string; answer: string }
 export interface SolveMap {
   title: string;
-  method: { label: string; idea: string };
+  exercise: string; // the condition, as written, with LaTeX
+  method: { label: string; idea: string; formulas: string[] };
   steps: MapStep[];
   cases: MapCase[];
   parts: MapPart[];
@@ -33,12 +34,13 @@ export const SOLVE_MAP_SCHEMA = {
   properties: {
     error: { type: ["string", "null"] },
     title: str,
-    method: obj({ label: str, idea: str }),
+    exercise: str,
+    method: obj({ label: str, idea: str, formulas: strs }),
     steps: { type: "array", items: obj({ id: str, label: str, text: str }) },
     cases: { type: "array", items: obj({ id: str, label: str, step: str, when: str, theory: str, steps: strs }) },
     parts: { type: "array", items: obj({ id: str, label: str, case: str, key: str, answer: str }) },
   },
-  required: ["error", "title", "method", "steps", "cases", "parts"],
+  required: ["error", "title", "exercise", "method", "steps", "cases", "parts"],
   additionalProperties: false,
 } as const;
 
@@ -83,7 +85,8 @@ export function cleanMap(x: unknown): SolveMap | null {
   if (!steps.length && !parts.length) return null;
   return {
     title: s(o.title) || "Solve map",
-    method: { label: s(m.label) || "Metodas", idea: s(m.idea) },
+    exercise: s(o.exercise),
+    method: { label: s(m.label) || "Metodas", idea: s(m.idea), formulas: list(m.formulas) },
     steps,
     cases,
     parts,
@@ -92,7 +95,8 @@ export function cleanMap(x: unknown): SolveMap | null {
 
 // One map per exercise: picking several exercises gives several maps. map is null
 // while Claude writes it; err says why there is none.
-export interface MapSlot { task: string; map: SolveMap | null; err?: string }
+// exercise: the condition from Notion, shown before the map is ready.
+export interface MapSlot { task: string; exercise?: string; map: SolveMap | null; err?: string }
 
 // Saved maps as slots. Results saved before one map per exercise hold a single map.
 export function cleanSlots(x: unknown, task: string): MapSlot[] {
@@ -114,11 +118,13 @@ export function mapToMd(m: SolveMap): string {
   const cases = m.cases.map((c) => `### ${c.label}\n${c.when ? `*${c.when}*\n\n` : ""}${c.theory}${c.steps.length ? "\n\n" + numbered(c.steps) : ""}`).join("\n\n");
   return [
     PART_HEAD.exercise,
-    m.parts.map((p) => p.label).join("\n\n"),
+    m.exercise || m.parts.map((p) => p.label).join("\n\n"),
     "",
     PART_HEAD.formulas,
     `### ${m.method.label}`,
     m.method.idea,
+    "",
+    m.method.formulas.map((f) => `- ${f}`).join("\n"),
     "",
     m.steps.map((t, i) => `${i + 1}. **${t.label}**: ${t.text}`).join("\n"),
     cases ? "\n" + cases : "",

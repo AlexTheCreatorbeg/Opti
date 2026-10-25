@@ -515,10 +515,10 @@ export default function Opti() {
   // Maths Solve: Claude answers with a Solve Map (JSON), drawn as a graph: one map per
   // exercise, written side by side. The maps are also kept as an ordinary Solve answer in
   // Markdown, for Copy and the Notebook.
-  async function runMap(s: Subject, o: { jobs: { task: string; prompt: string; media: object }[]; title: string; label: string; taskId: string | null }) {
+  async function runMap(s: Subject, o: { jobs: { task: string; exercise: string; prompt: string; media: object }[]; title: string; label: string; taskId: string | null }) {
     setWsOpen(true);
     const many = o.jobs.length > 1;
-    let slots: MapSlot[] = o.jobs.map((j) => ({ task: j.task, map: null }));
+    let slots: MapSlot[] = o.jobs.map((j) => ({ task: j.task, exercise: j.exercise, map: null }));
     patch({ maps: slots, view: "answer", status: many ? `Claude is building ${o.jobs.length} solve maps, one per exercise… this can take a minute or two.` : "Claude is solving the exercise and building the map… this can take a minute or two." });
     const ctl = new AbortController();
     ctlRef.current = ctl;
@@ -686,9 +686,9 @@ export default function Opti() {
           ? chosen.map((t) => {
               const b = blocks.find((x) => x.id === t.id)!;
               const own = figures.filter((id) => id === t.id);
-              return { task: t.title, prompt: solveMapPrompt(s, b.md, n, true) + photoLine(pics.length ? "extra" : own.length ? "figures" : null), media: { ...media, pagePhotos: own } };
+              return { task: t.title, exercise: b.md, prompt: solveMapPrompt(s, b.md, n, true) + photoLine(pics.length ? "extra" : own.length ? "figures" : null), media: { ...media, pagePhotos: own } };
             })
-          : [{ task: label, prompt: solveMapPrompt(s, content, n, !!task && !pics.length) + extra, media }];
+          : [{ task: label, exercise: mat ? mat.text : content, prompt: solveMapPrompt(s, content, n, !!task && !pics.length) + extra, media }];
         await runMap(s, { jobs, title, label, taskId: task?.id || null });
       } else if (act === "solve") {
         // The exercise is already in Notion: shown at once, no need to ask Claude for it.
