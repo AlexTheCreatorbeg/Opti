@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CLAUDE_COPY, UiError, claudeErr, getJson, readStream } from "@/lib/client";
 import { photoError, readPhoto } from "@/lib/photos";
-import { READING_TOPICS, cardsPrompt, conspectPrompt, exploreCardsPrompt, exploreConspectPrompt, extractTheory, learnPartPrompt, learnPrompt, materialLine, photoLine, solveMapPrompt, solvePartPrompt, readingPrompt, solvePrompt, vocabPrompt, type MaterialKind } from "@/lib/prompts";
+import { READING_TOPICS, cardsPrompt, physSolvePrompt, conspectPrompt, exploreCardsPrompt, exploreConspectPrompt, extractTheory, learnPartPrompt, learnPrompt, materialLine, photoLine, solveMapPrompt, solvePartPrompt, readingPrompt, solvePrompt, vocabPrompt, type MaterialKind } from "@/lib/prompts";
 import { cleanMap, cleanSlots, mapsToMd, type MapSlot } from "@/lib/solveMap";
+import { cleanPhys, cleanPhysSlots, physSlotsToMd, type PhysSlot } from "@/lib/physSolve";
 import { loadCache } from "@/lib/cardSync";
 import { KEYS, lsGet, lsSet, newId } from "@/lib/storage";
 import { loadDefaultLayout, loadSpeed, sameLayout, saveDefaultLayout, saveSpeed, type Layout, type Speed } from "@/lib/layout";
@@ -26,6 +27,7 @@ import Prose from "./Prose";
 import Settings from "./Settings";
 import Revise, { type RevView } from "./Revise";
 import Tests from "./Tests";
+import PhysSolve from "./PhysSolve";
 import SolveMap from "./SolveMap";
 import SolveWorkspace from "./SolveWorkspace";
 import SubjectEditor from "./SubjectEditor";
@@ -97,10 +99,13 @@ interface Result {
   tnote: string;
   status: string;
   maps?: MapSlot[]; // maths Solve: a Solve Map per exercise; unset for other answers
+  phys?: PhysSlot[]; // physics Solve: a textbook-style solution per exercise; unset for other answers
 }
 
 // Maths homework is solved as a Solve Map instead of the four blocks.
 const usesMap = (s: Subject) => s.kind === "calc" && subjectMode(s) === "school";
+// Physics homework is solved the textbook's way (Duota, Sprendimas, Atsakymas) with a diagram.
+const usesPhys = (s: Subject) => s.kind === "phys" && subjectMode(s) === "school";
 
 // The line under a finished Solve Map, before it is opened.
 function mapNote(maps: MapSlot[], busy: boolean) {
@@ -110,6 +115,16 @@ function mapNote(maps: MapSlot[], busy: boolean) {
   if (done.length > 1) return `Your ${done.length} solve maps are ready, one per exercise.`;
   const m = done[0].map!;
   return `Your solve map is ready: one method in ${m.steps.length} ${m.steps.length === 1 ? "step" : "steps"}${m.cases.length ? `, ${m.cases.length} special ${m.cases.length === 1 ? "case" : "cases"}` : ""}, ${m.parts.length} ${m.parts.length === 1 ? "part" : "parts"}.`;
+}
+
+// The line under a finished physics solution, before it is opened.
+function physNote(slots: PhysSlot[], busy: boolean) {
+  const done = slots.filter((x) => x.sol);
+  if (busy) return slots.length > 1 ? `Solving ${slots.length} exercises (${done.length} ready)…` : "Solving the exercise and drawing the diagram…";
+  if (!done.length) return "No solution this time.";
+  if (done.length > 1) return `Your ${done.length} solutions are ready, one per exercise.`;
+  const p = done[0].sol!;
+  return `Your solution is ready: a simple example, ${p.formulas.length} ${p.formulas.length === 1 ? "formula" : "formulas"}, the quantities to find and the full solution with a diagram.`;
 }
 
 // A result saved on this device, shown again.
@@ -127,6 +142,7 @@ const fromSaved = (r: SavedResult): Result => ({
   tnote: "",
   status: "",
   ...(r.map ? { maps: cleanSlots(r.map, r.task || "") } : {}),
+  ...(r.phys ? { phys: cleanPhysSlots(r.phys, r.task || "") } : {}),
 });
 const hasContent = (r: SavedResult) => !!(r.text || r.cards?.length || r.words?.length);
 
@@ -383,7 +399,7 @@ export default function Opti() {
   }, []);
 
   function saveResult(r: Omit<SavedResult, "at">) {
-    const doc: SavedResult = { ...r, map: r.map || null, text: r.text ? r.text.slice(0, 120000) : null, cards: r.cards ? r.cards.slice(0, 60) : null, words: r.words ? r.words.slice(0, 60) : null, at: Date.now() };
+    const doc: SavedResult = { ...r, map: r.map || null, phys: r.phys || null, text: r.text ? r.text.slice(0, 120000) : null, cards: r.cards ? r.cards.slice(0, 60) : null, words: r.words ? r.words.slice(0, 60) : null, at: Date.now() };
     savedRef.current = doc;
     lsSet(KEYS.result, doc);
   }
@@ -555,6 +571,44 @@ export default function Opti() {
     lastSolve.current = { subject: s.code, task: o.label, taskId: o.taskId, text };
   }
 
+  // Physics Solve: Claude answers with a textbook-style solution (JSON) and a diagram, one
+  // per exercise, written side by side. Also kept as an ordinary Solve answer in Markdown,
+  // for Copy and the Notebook.
+  async function runPhys(s: Subject, o: { jobs: { task: string; exercise: string; prompt: string; media: object }[]; title: string; label: string; taskId: string | null }) {
+    setWsOpen(true);
+    const many = o.jobs.length > 1;
+    let slots: PhysSlot[] = o.jobs.map((j) => ({ task: j.task, exercise: j.exercise, sol: null }));
+    patch({ phys: slots, view: "answer", status: many ? `Claude is solving ${o.jobs.length} exercises, one at a time side by side… this can take a minute or two.` : "Claude is solving the exercise and drawing the diagram… this can take a minute or two." });
+    const ctl = new AbortController();
+    ctlRef.current = ctl;
+    const effort = speed === "fastest" ? "low" : speed === "thorough" ? "high" : "medium";
+    const set = (i: number, x: Partial<PhysSlot>) => {
+      slots = slots.map((v, k) => (k === i ? { ...v, ...x } : v));
+      patch({ phys: slots });
+    };
+    await Promise.all(o.jobs.map(async (job, i) => {
+      try {
+        const r = await fetch("/api/claude/json", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "physsolve", prompt: job.prompt, ...job.media, effort }), signal: ctl.signal });
+        if (r.status === 401) location.replace("/login");
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) return set(i, { err: claudeErr(j.code) });
+        if (j.data?.error) return set(i, { err: String(j.data.error) });
+        const sol = cleanPhys(j.data);
+        set(i, sol ? { sol } : { err: "Claude couldn't solve this one. Try a clearer photo, or name the exercise in the box." });
+      } catch (e) {
+        if ((e as Error).name === "AbortError") throw e;
+        set(i, { err: "Something went wrong with this exercise. Try again." });
+      }
+    }));
+    const done = slots.filter((x) => x.sol);
+    if (!done.length) return patch({ err: slots.find((x) => x.err)?.err || "No solution this time." });
+    const text = physSlotsToMd(slots, s.lang !== "en");
+    const title = many ? o.title : o.title + " · " + done[0].sol!.title;
+    patch({ text, title });
+    saveResult({ subject: s.code, act: "solve", task: o.label, title, text, cards: null, phys: done });
+    lastSolve.current = { subject: s.code, task: o.label, taskId: o.taskId, text };
+  }
+
   // English tools: they work from the material box (and attached photos), not from Notion tasks.
   // `given` runs on a text Opti already has, e.g. Extract vocab on a reading it just wrote.
   async function runEnglish(act: "vocab" | "reading", given?: string) {
@@ -685,16 +739,17 @@ export default function Opti() {
       const title = s.code + " · " + TITLES[act] + (many ? ` · ${chosen.length} tasks` : "");
       const extra = mat ? materialLine(mat.kind, mat.text, pics.length) : photoLine(pics.length ? (task ? "extra" : "attached") : figures.length ? "figures" : null);
       const media = { images: pics.map((p) => ({ data: p.data, mediaType: p.mediaType })), pagePhotos: figures };
-      if (act === "solve" && usesMap(s)) {
-        // A map per exercise, each sent only its own page and figures.
+      if (act === "solve" && (usesMap(s) || usesPhys(s))) {
+        // A map (or a physics solution) per exercise, each sent only its own page and figures.
+        const prompt = usesMap(s) ? solveMapPrompt : physSolvePrompt;
         const jobs = chosen.length > 1
           ? chosen.map((t) => {
               const b = blocks.find((x) => x.id === t.id)!;
               const own = figures.filter((id) => id === t.id);
-              return { task: t.title, exercise: b.md, prompt: solveMapPrompt(s, b.md, n, true) + photoLine(pics.length ? "extra" : own.length ? "figures" : null), media: { ...media, pagePhotos: own } };
+              return { task: t.title, exercise: b.md, prompt: prompt(s, b.md, n, true) + photoLine(pics.length ? "extra" : own.length ? "figures" : null), media: { ...media, pagePhotos: own } };
             })
-          : [{ task: label, exercise: mat ? mat.text : content, prompt: solveMapPrompt(s, content, n, !!task && !pics.length) + extra, media }];
-        await runMap(s, { jobs, title, label, taskId: task?.id || null });
+          : [{ task: label, exercise: mat ? mat.text : content, prompt: prompt(s, content, n, !!task && !pics.length) + extra, media }];
+        await (usesMap(s) ? runMap : runPhys)(s, { jobs, title, label, taskId: task?.id || null });
       } else if (act === "solve") {
         // The exercise is already in Notion: shown at once, no need to ask Claude for it.
         const known = task && !pics.length ? PART_HEAD.exercise + "\n" + content.replace(/^## /gm, "### ") : "";
@@ -1438,6 +1493,11 @@ export default function Opti() {
                   <p className="note">{mapNote(res.maps, busy)}</p>
                   <button className="btn" type="button" onClick={() => setWsOpen(true)}>Open map</button>
                 </div>
+              ) : res.act === "solve" && res.phys !== undefined ? (
+                <div className="wsopen">
+                  <p className="note">{physNote(res.phys, busy)}</p>
+                  <button className="btn" type="button" onClick={() => setWsOpen(true)}>Open solution</button>
+                </div>
               ) : res.act === "solve" && (res.view === "answer" || busy) ? (
                 <div className="wsopen">
                   <p className="note">{busy ? `Writing in the ${explore ? "lesson" : "solution"} window…` : `Your ${explore ? "lesson" : "solution"} is ready, split into ${(splitSolve(res.text) ? PART_KEYS.filter((k) => splitSolve(res.text)![k]).length : 1)} blocks.`}</p>
@@ -1528,7 +1588,31 @@ export default function Opti() {
           } : null}
         />
       )}
-      {wsOpen && res && res.act === "solve" && res.maps === undefined && inMode(res.subject) && (() => {
+      {wsOpen && res && res.act === "solve" && res.phys !== undefined && inMode(res.subject) && (
+        <PhysSolve
+          key={runNo}
+          title={res.title}
+          task={res.task}
+          slots={res.phys}
+          lang={byCode(res.subject)?.lang || "lt"}
+          streaming={busy}
+          status={res.status}
+          err={res.err}
+          tnote={res.tnote}
+          onPin={(md) => movePin(newPin(pinTitle(res), md, pin), true)}
+          onCopy={copy}
+          copyLbl={copyLbl}
+          onStop={() => ctlRef.current?.abort()}
+          onClose={closeWs}
+          timer={active && active.subject === res.subject ? {
+            time: clock(elapsed(active)),
+            running: !active.pausedAt,
+            onToggle: toggleTimer,
+            onFinish: (done) => { finishTimer(done ? "done" : "notdone"); closeWs(); },
+          } : null}
+        />
+      )}
+      {wsOpen && res && res.act === "solve" && res.maps === undefined && res.phys === undefined && inMode(res.subject) && (() => {
         const rs = byCode(res.subject);
         const parts = splitSolve(res.text) || { exercise: res.text, formulas: "", practice: "", solution: "" };
         // Thorough writes one answer: the part being written is the last one started.
