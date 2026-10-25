@@ -459,7 +459,7 @@ export function SaveToDeck({ cards, deck: start, onClose }: { cards: Card[]; dec
       saveCache((loadCache() || []).concat(r.made));
       saveDecks({ ...loadDecks(), last: d });
     }
-    setMsg(r.err ? { t: r.err, bad: true } : { t: `Added ${r.made.length} cards to ${d}. Study them on the Flashcards tab.`, bad: false });
+    setMsg(r.err ? { t: r.err, bad: true } : { t: `Added ${r.made.length} cards to ${d}. Study them under Flashcards on the Revise tab.`, bad: false });
   }
 
   return (

@@ -805,3 +805,9 @@ kbd{font:600 11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid
 .fkhintrow .field{flex:1;min-width:200px;max-width:340px}
 .fksynpre{display:flex;align-items:baseline;gap:8px;padding:10px 14px;border-radius:10px;background:var(--panel2);border:1px dashed var(--line2)}
 .fksynpre .prose p{margin:0}
+
+/* Revise tab: Tests and Flashcards side by side behind one switch */
+.revise{display:flex;flex-direction:column;gap:20px}
+.revseg{align-self:flex-start}
+.revn{margin-left:8px;padding:1px 7px;border-radius:999px;background:var(--sel);color:var(--accent);font-size:12px}
+.fkrow .fktest{flex:none;white-space:nowrap;margin-left:6px}

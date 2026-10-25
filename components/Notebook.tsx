@@ -7,7 +7,7 @@ import type { NoteKind, NoteRow } from "@/lib/types";
 import Prose from "./Prose";
 import { useArmed } from "./useArmed";
 
-const EMPTY = "Nothing saved yet. After a Conspect or Flashcards, or when you press Finished on a Solve task, Opti saves it here. Reviews and practice tests from the Tests tab land here too. Everything is in the Notebook database in Notion.";
+const EMPTY = "Nothing saved yet. After a Conspect or Flashcards, or when you press Finished on a Solve task, Opti saves it here. Reviews and practice tests from tests on the Revise tab land here too. Everything is in the Notebook database in Notion.";
 const PILL: Record<NoteKind, string> = { formulas: "kf", conspect: "kc", cards: "kk", solution: "ks", review: "kr", mock: "km" };
 const KINDS: NoteKind[] = ["conspect", "formulas", "cards", "solution", "review", "mock"];
 
@@ -78,7 +78,7 @@ export default function Notebook({ notes, err, kinds, subjects, onDelete }: { no
 
   return (
     <section id="paneNotes" role="tabpanel" aria-labelledby="tabNotes" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <div><h1>Notebook</h1><p className="note">Conspects, formulas, flashcards and solutions you saved, plus reviews and practice tests from the Tests tab, kept in the Notebook database in Notion.</p></div>
+      <div><h1>Notebook</h1><p className="note">Conspects, formulas, flashcards and solutions you saved, plus reviews and practice tests from the Revise tab, kept in the Notebook database in Notion.</p></div>
       <div className="chiprow" role="group" aria-label="Filter by subject">
         {chips.map(([k, l, c]) => (
           <button className="fchip" type="button" key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>
