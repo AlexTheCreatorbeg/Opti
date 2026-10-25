@@ -4,9 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { claudeErr } from "@/lib/client";
 import { addCards, loadCache, loadDecks, noteToCards, parseImport, saveCache, saveDecks, type NoteType, type Parsed } from "@/lib/cardSync";
 import { KEYS, lsGet, lsSet } from "@/lib/storage";
-import { deckCardsPrompt, synonymCardsPrompt } from "@/lib/prompts";
+import { deckCardsPrompt, wordCardsPrompt } from "@/lib/prompts";
+import { photoError, readPhoto } from "@/lib/photos";
+import { POS_SHORT, WORD_KINDS, suggestKind, wordCard, type WordItem, type WordKind } from "@/lib/wordCards";
 import { HINTS, cardSides, cleanDeck, clozeNumbers, deckTree, ivlLabel, synonymCard, type CardFields, type FlashCard, type HintStyle, type Synonym } from "@/lib/srs";
-import type { Card } from "@/lib/types";
+import type { Card, Photo } from "@/lib/types";
 import Prose from "./Prose";
 import { useArmed } from "./useArmed";
 
@@ -75,6 +77,28 @@ function Num({ n }: { n: number }) {
   return <kbd className="fknum" title={`Alt+${n}`}>{n}</kbd>;
 }
 
+// The signs toolbar: a gap, the part of speech and the marks word cards use, put in
+// at the cursor of the field last typed in.
+const SIGNS: [string, string, string][] = [
+  ["n.", " *(n.)*", "Noun"], ["v.", " *(v.)*", "Verb"], ["adj.", " *(adj.)*", "Adjective"], ["adv.", " *(adv.)*", "Adverb"],
+  ["phr. v.", " *(phr. v.)*", "Phrasal verb"], ["idiom", " *(idiom)*", "Idiom"],
+  ["≈", " ≈ ", "Synonym"], ["≠", " ≠ ", "Opposite"], ["→", " → ", "Leads to / translates as"], ["sb", "sb", "somebody"], ["sth", "sth", "something"],
+];
+
+function SignBar({ onGap, onCloze, onSign, onBold }: { onGap: () => void; onCloze: () => void; onSign: (s: string) => void; onBold: () => void }) {
+  // mousedown keeps the focus (and the selection) in the field
+  const keep = (e: React.MouseEvent) => e.preventDefault();
+  return (
+    <div className="fksigns" role="toolbar" aria-label="Signs">
+      <button type="button" tabIndex={-1} onMouseDown={keep} onClick={onGap} title="Gap: select a word to blank it out and make it the typed answer">Gap ___</button>
+      <button type="button" tabIndex={-1} onMouseDown={keep} onClick={onCloze} title="Cloze deletion (Ctrl+Shift+C)">[...] cloze</button>
+      <button type="button" tabIndex={-1} onMouseDown={keep} onClick={onBold} title="Bold"><b>B</b></button>
+      <span className="sep" aria-hidden="true" />
+      {SIGNS.map(([l, ins, t]) => <button key={l} type="button" tabIndex={-1} onMouseDown={keep} onClick={() => onSign(ins)} title={t}>{l}</button>)}
+    </div>
+  );
+}
+
 // Anki's Add window: card type, the fields, deck and tags. Ctrl+Enter adds and keeps
 // the deck and tags for the next card. Editing a card uses the same form.
 export function CardEditor(p: EditorProps) {
@@ -95,6 +119,8 @@ export function CardEditor(p: EditorProps) {
   const [delArmed, armDel] = useArmed();
   const formRef = useRef<HTMLDivElement>(null);
   const frontRef = useRef<HTMLTextAreaElement>(null);
+  const backRef = useRef<HTMLTextAreaElement>(null);
+  const lastRef = useRef<"front" | "back">("front");
 
   const cloze = type === "cloze";
   const synonym = type === "synonym" && !c;
@@ -122,6 +148,28 @@ export function CardEditor(p: EditorProps) {
     requestAnimationFrame(() => { el.focus(); const at = a + `{{c${n}::`.length + (b - a); el.setSelectionRange(at, at); });
   }
 
+  // Puts text in at the cursor of the field last typed in (or around the selection).
+  function insert(make: (sel: string) => string, field = lastRef.current) {
+    const el = field === "back" ? backRef.current : frontRef.current;
+    if (!el) return;
+    const val = field === "back" ? back : front;
+    const a = el.selectionStart, b = el.selectionEnd;
+    const add = make(val.slice(a, b));
+    (field === "back" ? setBack : setFront)(val.slice(0, a) + add + val.slice(b));
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(a + add.length, a + add.length); });
+  }
+  // Gap: the selected word in the front becomes ______ and the answer to type.
+  function gap() {
+    const el = frontRef.current;
+    const word = el ? front.slice(el.selectionStart, el.selectionEnd).trim() : "";
+    if (type === "cloze") setType("basic");
+    insert(() => "______", "front");
+    if (word) {
+      setAnswer(word);
+      if (!back.trim()) setBack(`**${word}**`);
+    }
+  }
+
   async function submit() {
     if (busy || !ready) return;
     if (cloze && !ns.length) return setMsg({ t: "A cloze card needs at least one {{c1::…}}. Select a word and press [...] or Ctrl+Shift+C.", bad: true });
@@ -133,7 +181,8 @@ export function CardEditor(p: EditorProps) {
     if (synonym && !synText.trim()) return setMsg({ t: "Add 2 or 3 synonyms, separated by commas.", bad: true });
     setBusy(true);
     setMsg(null);
-    const list = synonym ? [{ ...synCard, deck: cleanDeck(deck), tags: tagList, cloze: 0 }] : noteToCards(type as NoteType, front, back, deck, tagList);
+    const list: CardFields[] = synonym ? [{ ...synCard, deck: cleanDeck(deck), tags: tagList, cloze: 0 }] : noteToCards(type as NoteType, front, back, deck, tagList);
+    if (!synonym && !cloze && answer.trim()) list[0] = { ...list[0], answer: answer.trim() };
     const err = await p.onAdd(list);
     setBusy(false);
     if (err) return setMsg({ t: err, bad: true });
@@ -143,6 +192,7 @@ export function CardEditor(p: EditorProps) {
     setBack("");
     setSyn({ word: "", pos: "", synonyms: [], definition: "", example: "", tip: "" });
     setSynText("");
+    setAnswer("");
     focusFirst();
   }
 
@@ -155,7 +205,7 @@ export function CardEditor(p: EditorProps) {
   };
   const sides = synonym ? { q: synCard.front, a: synCard.back } : cardSides({ front, back, cloze: cloze ? ns[0] || 1 : 0 });
   const lbl = (num: number, id: string, text: string) => <label className="lbl" htmlFor={id}><Num n={num} /> {text}</label>;
-  const showAns = !!c && !!(c.answer || answer);
+  const showAns = !synonym && !cloze && !!(c?.answer || answer);
   const nContent = synonym ? 6 : showAns ? 3 : 2; // Tags and Deck come after these
   const nFields = nContent + 2;
 
@@ -190,19 +240,17 @@ export function CardEditor(p: EditorProps) {
           </>
         ) : (
           <>
+            <SignBar onGap={gap} onCloze={() => wrapCloze()} onSign={(x) => insert(() => x)} onBold={() => insert((sel) => `**${sel || "bold"}**`)} />
             <div>
-              <div className="outhead">
-                {lbl(1, "ceFront", cloze ? "Text" : "Front")}
-                <button className="linkbtn" type="button" tabIndex={-1} onClick={() => wrapCloze()} title="Cloze deletion (Ctrl+Shift+C)">[...] cloze</button>
-              </div>
-              <textarea ref={frontRef} className="field area fkta" id="ceFront" data-f autoFocus value={front} onChange={(e) => setFront(e.target.value)} placeholder={cloze ? "Kauno pilis pastatyta {{c1::XIV}} amžiuje." : "Question, word or formula"} />
+              {lbl(1, "ceFront", cloze ? "Text" : "Front")}
+              <textarea ref={frontRef} className="field area fkta" id="ceFront" data-f autoFocus value={front} onFocus={() => { lastRef.current = "front"; }} onChange={(e) => setFront(e.target.value)} placeholder={cloze ? "Kauno pilis pastatyta {{c1::XIV}} amžiuje." : "Question, word or formula. Select a word and press Gap to blank it out."} />
             </div>
             <div>
               {lbl(2, "ceBack", cloze ? "Extra (optional)" : "Back")}
-              <textarea className="field area fkta" id="ceBack" data-f value={back} onChange={(e) => setBack(e.target.value)} placeholder={cloze ? "Shown under the answer" : "Answer"} />
+              <textarea ref={backRef} className="field area fkta" id="ceBack" data-f onFocus={() => { lastRef.current = "back"; }} value={back} onChange={(e) => setBack(e.target.value)} placeholder={cloze ? "Shown under the answer" : "Answer"} />
             </div>
             {showAns ? (
-              <div>{lbl(3, "ceAns", "Typed answer")}<input className="field" id="ceAns" data-f autoComplete="off" spellCheck={false} value={answer} onChange={(e) => setAnswer(e.target.value)} /></div>
+              <div>{lbl(3, "ceAns", "Typed answer (you type it when studying)")}<input className="field" id="ceAns" data-f autoComplete="off" spellCheck={false} value={answer} onChange={(e) => setAnswer(e.target.value)} /></div>
             ) : null}
           </>
         )}
@@ -335,33 +383,75 @@ export function ImportSheet({ decks, deck: start, cards, onImport, onDone, onClo
 
 // ---------- Make with Claude ----------
 
+// Drop material (text, a file or photos), then Opti asks what kind of cards to make:
+// Synonym, Definition, Gap or Translation word cards, or question and answer cards.
+type MakeKind = WordKind | "qa";
+const MAKE_KINDS: { key: MakeKind; name: string; desc: string; eg: string }[] = [
+  ...WORD_KINDS,
+  { key: "qa", name: "Question and answer", desc: "For any subject: a question on the front, the answer on the back", eg: "What is a derivative? → the rate of change…" },
+];
+const MAX_PHOTOS = 4;
+
 export function MakeSheet({ decks, deck: start, onAdd, onDone, onClose }: { decks: string[]; deck: string; onAdd: (list: CardFields[]) => Promise<{ made: FlashCard[]; err: string }>; onDone: (n: number, deck: string) => void; onClose: () => void }) {
+  const [step, setStep] = useState<"material" | "kind">("material");
   const [topic, setTopic] = useState("");
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [drag, setDrag] = useState(false);
   const [deck, setDeck] = useState(start);
   const [lang, setLang] = useState<"lt" | "en">("lt");
   const [count, setCount] = useState(15);
+  const [kind, setKind] = useState<MakeKind>("synonym");
+  const [suggested, setSuggested] = useState<MakeKind>("synonym");
+  const [hint, setHintState] = useState<HintStyle>(() => lsGet<HintStyle>(KEYS.hint, "first"));
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
-  const [cards, setCards] = useState<(Card & { answer?: string })[] | null>(null);
-  const [kind, setKindState] = useState<"qa" | "synonym">(() => (lsGet<string>(KEYS.cardType, "basic") === "synonym" ? "synonym" : "qa"));
+  const [cards, setCards] = useState<(Card & { answer?: string; pos?: string })[] | null>(null);
   const ctl = useRef<AbortController | null>(null);
-  const syn = kind === "synonym";
-  const setKind = (k: "qa" | "synonym") => { setKindState(k); if (k === "synonym") setLang("en"); };
+  const fileRef = useRef<HTMLInputElement>(null);
+  const words = kind !== "qa";
+  const hasMaterial = !!topic.trim() || photos.length > 0;
+  const setHint = (h: HintStyle) => { setHintState(h); lsSet(KEYS.hint, h); };
+
+  async function addFiles(files: FileList | File[] | null | undefined) {
+    setErr("");
+    for (const f of [...(files || [])]) {
+      if (f.type.startsWith("image/")) {
+        if (photos.length >= MAX_PHOTOS) { setErr(`Up to ${MAX_PHOTOS} photos at a time.`); continue; }
+        try { const p = await readPhoto(f); setPhotos((x) => x.concat(p).slice(0, MAX_PHOTOS)); } catch (e) { setErr(photoError(e)); }
+      } else if (f.type.startsWith("text/") || /\.(txt|csv|tsv|md)$/i.test(f.name)) {
+        if (f.size > 1024 * 1024) { setErr("That file is too big. Paste the part you need."); continue; }
+        const t = await f.text();
+        setTopic((x) => (x.trim() ? x.trimEnd() + "\n\n" : "") + t.trim());
+      } else setErr("Drop text, a .txt file or photos of the page.");
+    }
+  }
+
+  // Opti asks what kind of cards, with the one that fits the material picked already.
+  function next() {
+    const s: MakeKind = topic.trim() ? suggestKind(topic) : "synonym";
+    setSuggested(s);
+    setKind(s);
+    setErr("");
+    setStep("kind");
+  }
 
   async function make() {
-    if (!topic.trim() || busy) return;
-    setBusy("Claude is writing your cards…");
+    if (!hasMaterial || busy) return;
+    setBusy(photos.length ? "Claude is reading your material and writing the cards…" : "Claude is writing your cards…");
     setErr("");
     ctl.current = new AbortController();
     try {
-      const r = await fetch("/api/claude/json", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(syn ? { kind: "synonyms", prompt: synonymCardsPrompt(topic, count) } : { kind: "cards", prompt: deckCardsPrompt(topic, lang, count) }), signal: ctl.current.signal });
+      const images = photos.map((p) => ({ data: p.data, mediaType: p.mediaType }));
+      const body = words
+        ? { kind: "words", prompt: wordCardsPrompt(topic, kind, count, photos.length), images }
+        : { kind: "cards", prompt: deckCardsPrompt(topic.trim() || "(the notes are in the attached photos)", lang, count), images };
+      const r = await fetch("/api/claude/json", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: ctl.current.signal });
       if (r.status === 401) location.replace("/login");
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(claudeErr(j.code));
       const list = Array.isArray(j.data?.cards) ? j.data.cards : [];
-      const hint = lsGet<HintStyle>(KEYS.hint, "first");
-      const got = syn
-        ? (list as Synonym[]).filter((x) => x && x.word && x.synonyms?.length).map((x) => { const sc = synonymCard(x, hint); return { q: sc.front, a: sc.back, answer: sc.answer }; })
+      const got = words
+        ? (list as WordItem[]).filter((x) => x && x.word).map((x) => { const wc = wordCard(x, kind, hint); return { q: wc.front, a: wc.back, answer: wc.answer, pos: x.pos }; }).filter((c) => c.q.trim())
         : (list as Card[]).filter((c) => c && c.q && c.a);
       if (!got.length) throw new Error("Claude made no cards from this. Add more detail and try again.");
       setCards(got);
@@ -377,42 +467,20 @@ export function MakeSheet({ decks, deck: start, onAdd, onDone, onClose }: { deck
     if (!cards?.length || busy) return;
     setBusy("Saving to Notion…");
     const d = cleanDeck(deck);
-    const r = await onAdd(cards.map((c) => ({ front: c.q, back: c.a, ...(c.answer ? { answer: c.answer } : {}), deck: d, tags: syn ? ["claude", "synonym"] : ["claude"], cloze: 0 })));
+    const r = await onAdd(cards.map((c) => ({ front: c.q, back: c.a, ...(c.answer ? { answer: c.answer } : {}), deck: d, tags: ["claude", kind, ...(c.pos && POS_SHORT[c.pos] ? [c.pos] : [])], cloze: 0 })));
     setBusy("");
     if (r.err) return setErr(r.err);
     onDone(r.made.length, d);
   }
 
+  const close = () => { ctl.current?.abort(); onClose(); };
+
   return (
-    <Sheet title="Make cards with Claude" onClose={() => { ctl.current?.abort(); onClose(); }} wide busy={busy === "Saving to Notion…"}>
+    <Sheet title="Make cards with Claude" onClose={close} wide busy={busy === "Saving to Notion…"}>
       <div className="fkform">
-        {!cards ? (
+        {cards ? (
           <>
-            <div className="seg" role="radiogroup" aria-label="Kind of cards">
-              <button type="button" role="radio" aria-checked={!syn} onClick={() => setKind("qa")}>Question and answer</button>
-              <button type="button" role="radio" aria-checked={syn} onClick={() => setKind("synonym")}>Synonym cards (type the word)</button>
-            </div>
-            <div>
-              <label className="lbl" htmlFor="mkTopic">{syn ? "Words, or a topic or text to pick words from" : "Topic or notes"}</label>
-              <textarea className="field area" id="mkTopic" autoFocus value={topic} onChange={(e) => setTopic(e.target.value)} placeholder={syn ? "pivotal, mitigate, ubiquitous, come up with\n\nor: environment and climate change" : "e.g. Trigonometric identities, or paste a page of your notes"} onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); make(); } }} />
-            </div>
-            <div className="fkgrid2">
-              {syn ? <p className="note" style={{ alignSelf: "end" }}>Each card: 2-3 synonyms, part of speech and a hint on the front; you type the word; the back has its meaning, an example and a tip.</p> : <div>
-                <span className="lbl">Language</span>
-                <div className="seg" role="radiogroup" aria-label="Language">
-                  <button type="button" role="radio" aria-checked={lang === "lt"} onClick={() => setLang("lt")}>Lithuanian</button>
-                  <button type="button" role="radio" aria-checked={lang === "en"} onClick={() => setLang("en")}>English</button>
-                </div>
-              </div>}
-              <div>
-                <label className="lbl" htmlFor="mkCount">How many</label>
-                <select className="field" id="mkCount" value={count} onChange={(e) => setCount(+e.target.value)}>{[10, 15, 25, 40].map((n) => <option key={n} value={n}>About {n}</option>)}</select>
-              </div>
-            </div>
-          </>
-        ) : (
-          <>
-            <p className="note">{cards.length} cards. Remove any you don&apos;t want, then add them.</p>
+            <p className="note">{cards.length} {MAKE_KINDS.find((k) => k.key === kind)!.name.toLowerCase()} cards{words ? ", each marked noun, verb, adjective and so on" : ""}. Remove any you don&apos;t want, then add them.</p>
             <ol className="fkmade">
               {cards.map((c, i) => (
                 <li key={i}>
@@ -422,16 +490,79 @@ export function MakeSheet({ decks, deck: start, onAdd, onDone, onClose }: { deck
               ))}
             </ol>
           </>
+        ) : step === "material" ? (
+          <>
+            <div
+              className={"dropzone fkdrop" + (drag ? " on" : "")}
+              onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
+              onDragLeave={() => setDrag(false)}
+              onDrop={(e) => { e.preventDefault(); setDrag(false); addFiles(e.dataTransfer.files); }}
+            >
+              <b>Drop your material here</b>
+              <span>A photo of the page, a .txt file, or paste text below</span>
+              <input ref={fileRef} type="file" multiple accept="image/*,.txt,.csv,.tsv,.md,text/plain" hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+              <button className="btn ghost sm" type="button" onClick={() => fileRef.current?.click()}>Choose files</button>
+            </div>
+            {photos.length > 0 && (
+              <div className="fkphotos">
+                {photos.map((p, i) => (
+                  <span key={i} className="fkphoto">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={p.preview} alt={`Photo ${i + 1}`} />
+                    <button type="button" className="x" aria-label={`Remove photo ${i + 1}`} onClick={() => setPhotos(photos.filter((_x, k) => k !== i))}>×</button>
+                  </span>
+                ))}
+              </div>
+            )}
+            <div>
+              <label className="lbl" htmlFor="mkTopic">Words, a text or your notes</label>
+              <textarea className="field area" id="mkTopic" autoFocus value={topic} onChange={(e) => setTopic(e.target.value)} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); addFiles(e.clipboardData.files); } }} placeholder={"pivotal, mitigate, ubiquitous, come up with\n\nor a text to pick words from, or notes on any topic"} onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (hasMaterial) next(); } }} />
+            </div>
+          </>
+        ) : (
+          <>
+            <h2 className="fkask">What kind of flashcards should these be?</h2>
+            <div className="fkkinds" role="radiogroup" aria-label="Kind of cards">
+              {MAKE_KINDS.map((k) => (
+                <button key={k.key} type="button" className="act" role="radio" aria-checked={kind === k.key} onClick={() => setKind(k.key)}>
+                  <b>{k.name}{k.key === suggested && <span className="pill kf">Suggested</span>}</b>
+                  <small>{k.desc}</small>
+                  <code>{k.eg}</code>
+                </button>
+              ))}
+            </div>
+            <div className="fkgrid2">
+              {words ? (
+                <div>
+                  <label className="lbl" htmlFor="mkHint">Hint on the front</label>
+                  <select className="field" id="mkHint" value={hint} onChange={(e) => setHint(e.target.value as HintStyle)}>{HINTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+                </div>
+              ) : (
+                <div>
+                  <span className="lbl">Language</span>
+                  <div className="seg" role="radiogroup" aria-label="Language">
+                    <button type="button" role="radio" aria-checked={lang === "lt"} onClick={() => setLang("lt")}>Lithuanian</button>
+                    <button type="button" role="radio" aria-checked={lang === "en"} onClick={() => setLang("en")}>English</button>
+                  </div>
+                </div>
+              )}
+              <div>
+                <label className="lbl" htmlFor="mkCount">How many (from a text)</label>
+                <select className="field" id="mkCount" value={count} onChange={(e) => setCount(+e.target.value)}>{[10, 15, 25, 40].map((n) => <option key={n} value={n}>About {n}</option>)}</select>
+              </div>
+            </div>
+            {words && <p className="note">Claude marks every word as a noun, verb, adjective, adverb, phrasal verb, idiom or phrase. You type the answer when you study.</p>}
+          </>
         )}
         <div><label className="lbl" htmlFor="mkDeck">Deck</label><DeckField id="mkDeck" decks={decks} value={deck} onChange={setDeck} /></div>
         {busy && <div className="status"><span className="spin" aria-hidden="true" /><span>{busy}</span></div>}
         {err && <div className="msg bad" role="alert">{err}</div>}
         <div className="ptbar">
-          {cards && <button className="btn ghost" type="button" style={{ marginRight: "auto" }} disabled={!!busy} onClick={() => setCards(null)}>Back</button>}
-          <button className="btn ghost" type="button" onClick={() => { ctl.current?.abort(); onClose(); }}>Cancel</button>
-          {!cards
-            ? <button className="btn" type="button" disabled={!!busy || !topic.trim()} onClick={make}>Make cards</button>
-            : <button className="btn" type="button" disabled={!!busy || !cards.length || !deck.trim()} onClick={save}>Add {cards.length} cards</button>}
+          {(cards || step === "kind") && <button className="btn ghost" type="button" style={{ marginRight: "auto" }} disabled={!!busy} onClick={() => (cards ? setCards(null) : setStep("material"))}>Back</button>}
+          <button className="btn ghost" type="button" onClick={close}>Cancel</button>
+          {cards ? <button className="btn" type="button" disabled={!!busy || !cards.length || !deck.trim()} onClick={save}>Add {cards.length} cards</button>
+            : step === "material" ? <button className="btn" type="button" disabled={!hasMaterial} onClick={next}>Next</button>
+            : <button className="btn" type="button" disabled={!!busy} onClick={make}>Make cards</button>}
         </div>
       </div>
     </Sheet>
