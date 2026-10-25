@@ -1,4 +1,5 @@
 import type { MapSlot, SolveMap } from "./solveMap";
+import type { PhysSlot } from "./physSolve";
 import type { Act, SubjectCode } from "./subjects";
 
 export interface Session {
@@ -128,6 +129,7 @@ export interface SavedResult {
   cards: Card[] | null;
   words?: VocabWord[] | null;
   map?: MapSlot[] | SolveMap | null; // maths Solve: a Solve Map per exercise (text holds them as Markdown too); one SolveMap in older saves
+  phys?: PhysSlot[] | null; // physics Solve: a solution per exercise (text holds them as Markdown too)
   at: number;
 }
 
