@@ -136,3 +136,21 @@ export interface Offer {
 }
 
 export const elapsed = (a: Active) => Math.max(0, (a.pausedAt || Date.now()) - a.start - (a.pausedMs || 0));
+
+// What a calendar event is. "Day off" hides that day's lessons (holidays, strikes).
+export const EVENT_KINDS = ["Event", "Trip", "Deadline", "Day off"] as const;
+export type EventKind = (typeof EVENT_KINDS)[number];
+
+// One row of the Events database in Notion: a school event on the Calendar tab.
+// Tests are not events: they live in the Tests database and show on the calendar too.
+export interface EventRow {
+  id: string;
+  url: string;
+  name: string;
+  kind: EventKind;
+  date: string; // YYYY-MM-DD
+  end: string | null; // last day, for something that lasts several days
+  subject: SubjectCode | ""; // optional
+  note: string;
+  created: number;
+}

@@ -2,7 +2,7 @@ import "server-only";
 import { mdToBlocks, type NBlock } from "./md2notion";
 import type { Feature, Mode, Subject, SubjectCode, SubjectKind } from "./subjects";
 import type { CardFields, CardState, FlashCard } from "./srs";
-import type { NoteKind, NoteRow, TaskRow, TaskStatus, TestRow } from "./types";
+import { EVENT_KINDS, type EventKind, type EventRow, type NoteKind, type NoteRow, type TaskRow, type TaskStatus, type TestRow } from "./types";
 
 // Reads a Notion page through the official REST API and turns its blocks into
 // Markdown, so the prompts see the same shape the artifact got from the MCP.
@@ -524,6 +524,81 @@ export async function createTest(t: TestFields & { subject: SubjectCode; name: s
 export async function updateTest(id: string, t: TestFields): Promise<TestRow> {
   const p = (await call(`/pages/${id}`, "PATCH", { properties: testProps(t) })) as unknown as PageObj;
   return toTest(p);
+}
+
+// ---------- Events database (the Calendar tab) ----------
+// School events, trips, deadlines and days off. Tests stay in the Tests database.
+
+let eventsDb: string | null | undefined; // undefined: not looked for yet; null: not made yet
+
+async function findEventsDb(): Promise<string | null> {
+  if (eventsDb !== undefined) return eventsDb;
+  const kids = await children(await optiPageId());
+  const hit = kids.find((b) => b.type === "child_database" && (b.child_database as { title?: string })?.title === "Events");
+  return (eventsDb = hit ? hit.id : null);
+}
+
+async function makeEventsDb(): Promise<string> {
+  const found = await findEventsDb();
+  if (found) return found;
+  const db = await call("/databases", "POST", {
+    parent: { type: "page_id", page_id: await optiPageId() },
+    title: [{ type: "text", text: { content: "Events" } }],
+    is_inline: true,
+    properties: {
+      Name: { title: {} },
+      Kind: { select: { options: EVENT_KINDS.map((name) => ({ name })) } },
+      Date: { date: {} },
+      Subject: { select: { options: [] } },
+      Note: { rich_text: {} },
+    },
+  });
+  return (eventsDb = db.id as string);
+}
+
+const toEvent = (p: PageObj): EventRow => {
+  const d = p.properties.Date?.date as { start?: string; end?: string | null } | null | undefined;
+  const kind = sel(p.properties.Kind) as EventKind;
+  return {
+    id: p.id,
+    url: p.url,
+    name: txt(p.properties.Name).trim(),
+    kind: EVENT_KINDS.includes(kind) ? kind : "Event",
+    date: d?.start?.slice(0, 10) || "",
+    end: d?.end?.slice(0, 10) || null,
+    subject: sel(p.properties.Subject) as SubjectCode,
+    note: txt(p.properties.Note).trim(),
+    created: Date.parse(p.created_time),
+  };
+};
+
+// Soonest first. None yet when the database isn't there.
+export async function listEvents(): Promise<EventRow[]> {
+  const db = await findEventsDb();
+  if (!db) return [];
+  const rows = await queryAll(db, { sorts: [{ property: "Date", direction: "ascending" }] });
+  return rows.map(toEvent).filter((e) => e.name && e.date);
+}
+
+export type EventFields = Partial<Pick<EventRow, "name" | "kind" | "date" | "end" | "subject" | "note">>;
+
+// Notion keeps start and end in one property, so both are sent whenever either changes.
+const eventProps = (e: EventFields) => ({
+  ...(e.name !== undefined ? { Name: { title: plainRt(e.name) } } : {}),
+  ...(e.kind !== undefined ? { Kind: { select: { name: e.kind } } } : {}),
+  ...(e.date !== undefined ? { Date: { date: { start: e.date, end: e.end && e.end > e.date ? e.end : null } } } : {}),
+  ...(e.subject !== undefined ? { Subject: { select: e.subject ? { name: e.subject } : null } } : {}),
+  ...(e.note !== undefined ? { Note: { rich_text: plainRt(e.note) } } : {}),
+});
+
+export async function createEvent(e: EventFields & { name: string; date: string }): Promise<EventRow> {
+  const p = (await call("/pages", "POST", { parent: { database_id: await makeEventsDb() }, properties: eventProps({ kind: "Event", ...e }) })) as unknown as PageObj;
+  return toEvent(p);
+}
+
+export async function updateEvent(id: string, e: EventFields): Promise<EventRow> {
+  const p = (await call(`/pages/${id}`, "PATCH", { properties: eventProps(e) })) as unknown as PageObj;
+  return toEvent(p);
 }
 
 // ---------- Flashcards database (Anki-style decks) ----------
