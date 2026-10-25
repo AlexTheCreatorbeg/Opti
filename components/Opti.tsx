@@ -5,6 +5,7 @@ import { CLAUDE_COPY, UiError, claudeErr, getJson, readStream } from "@/lib/clie
 import { photoError, readPhoto } from "@/lib/photos";
 import { READING_TOPICS, cardsPrompt, conspectPrompt, exploreCardsPrompt, exploreConspectPrompt, extractTheory, learnPartPrompt, learnPrompt, materialLine, photoLine, solveMapPrompt, solvePartPrompt, readingPrompt, solvePrompt, vocabPrompt, type MaterialKind } from "@/lib/prompts";
 import { cleanMap, cleanSlots, mapsToMd, type MapSlot } from "@/lib/solveMap";
+import { loadCache } from "@/lib/cardSync";
 import { KEYS, lsGet, lsSet, newId } from "@/lib/storage";
 import { loadDefaultLayout, loadSpeed, sameLayout, saveDefaultLayout, saveSpeed, type Layout, type Speed } from "@/lib/layout";
 import { PART_HEAD, PART_KEYS, joinParts, partLabel, splitSolve, type PartKey } from "@/lib/solveParts";
@@ -48,7 +49,7 @@ function exerciseRef(rows: TaskRow[]) {
 type Tab = "home" | "subjects" | "revise" | "notes" | "stats" | "timetable" | "settings";
 // The rail's tabs. Explore has no timetable or tests (Revise is just flashcards there), and calls its subjects topics.
 const tabsFor = (mode: Mode): [Tab, string, string][] => [
-  ["home", "tabHome", "Home"],
+  ["home", "tabHome", "Dashboard"],
   ["subjects", "tabSubjects", modeInfo(mode).things],
   ["revise", "tabRevise", "Revise"],
   ["stats", "tabStats", "Progress"],
@@ -62,8 +63,8 @@ const GEAR = <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .
 const TAB_ICON: Record<Tab, React.ReactNode> = {
   // a cog: settings
   settings: GEAR,
-  // a house: the dashboard
-  home: <><path d="M3.5 11 12 4l8.5 7" /><path d="M5.5 9.5V20h13V9.5" /><path d="M10 20v-5.5h4V20" /></>,
+  // a gauge: the dashboard
+  home: <><path d="M3.5 17a8.5 8.5 0 1 1 17 0" /><path d="M12 17l4.5-5" /><circle cx="12" cy="17" r="1.4" /><path d="M6 12.5l1.2.7M12 6.5V8M18 12.5l-1.2.7" /></>,
   // four tiles: one per subject
   subjects: <><rect x="3.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.8" /></>,
   // two cards, one behind the other, the front one ticked: tests and their flashcards
@@ -75,7 +76,7 @@ const TAB_ICON: Record<Tab, React.ReactNode> = {
   // a notebook with a spine and lines
   notes: <><path d="M6 3.5h11.5a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H6z" /><path d="M6 3.5v17M4 7.5h4M4 12h4M4 16.5h4M10.5 8h5.5M10.5 11.5h5.5" /></>,
 };
-const HASH: Record<string, Tab> = { "#settings": "settings", "#home": "home", "#subjects": "subjects", "#timetable": "timetable", "#homework": "stats", "#progress": "stats", "#notebook": "notes", "#revise": "revise", "#tests": "revise", "#flashcards": "revise", "#cards": "revise" };
+const HASH: Record<string, Tab> = { "#settings": "settings", "#home": "home", "#dashboard": "home", "#subjects": "subjects", "#timetable": "timetable", "#homework": "stats", "#progress": "stats", "#notebook": "notes", "#revise": "revise", "#tests": "revise", "#flashcards": "revise", "#cards": "revise" };
 const HASH_REV: Record<string, RevView> = { "#tests": "tests", "#flashcards": "cards", "#cards": "cards" };
 
 const SETUP_MSG = "Opti needs its keys. Add ANTHROPIC_API_KEY and NOTION_TOKEN to .env.local (see .env.example), then restart the dev server.";
@@ -186,6 +187,7 @@ export default function Opti() {
   const [events, setEvents] = useState<EventRow[] | null>(null); // school events on the Calendar tab
   const [eventsErr, setEventsErr] = useState("");
   const [ttOpen, setTtOpen] = useState(false); // the Calendar tab shows the weekly timetable
+  const [calDay, setCalDay] = useState<string | null>(null); // the day the Calendar opens on, from the dashboard
   const [current, setCurrent] = useState<SubjectCode | null>(init.res?.subject ?? null);
   const [taskSel, setTaskSel] = useState<string[]>([]); // ticked task ids; none = the latest unfinished
   const [note, setNote] = useState("");
@@ -275,6 +277,7 @@ export default function Opti() {
   // Opens a tab. "tests" and "cards" are the two halves of the Revise tab.
   function goTab(t: Tab | RevView) {
     setDeckStart(null);
+    setCalDay(null);
     if (t === "tests" || t === "cards") { setRevView(t); setTab("revise"); }
     else setTab(t);
   }
@@ -1181,22 +1184,23 @@ export default function Opti() {
           tasks={tasks && tasks.filter((t) => inMode(t.subject))}
           notionOk={!svc || svc.notion}
           sessions={sessions.filter((x) => inMode(x.subject))}
-          goalMin={goalMin}
           tt={tt}
           notes={notes && notes.filter((x) => inMode(x.subject))}
           noteKinds={KIND_LABEL}
-          active={active}
           last={lastRes && (lastRes.text || lastRes.cards.length) ? { title: lastRes.title + (lastRes.task ? " · " + lastRes.task : ""), subject: lastRes.subject } : savedRef.current && inMode(savedRef.current.subject) ? { title: savedRef.current.title + (savedRef.current.task ? " · " + savedRef.current.task : ""), subject: savedRef.current.subject } : null}
           busy={busy}
+          dueCards={tab === "home" ? (loadCache() || []).filter((c) => !c.suspended && c.state !== "new" && c.due <= Date.now()).length : 0}
           onTab={goTab}
+          onCalendar={(day) => { setTtOpen(false); goTab("timetable"); setCalDay(day); }}
+          onTimetable={() => { setTtOpen(true); goTab("timetable"); }}
           onOpen={(c) => openSubject(c)}
-          onStart={(c, id) => startFromHome(c, [id])}
           onLearn={(c, ask, act) => startFromHome(c, [], act, ask)}
           onAsk={(c, ask) => openSubject(c, ask)}
           onNew={newSubject}
           onAddHomework={openAdd}
           onShowLast={showLast}
           tests={explore ? [] : (tests || []).filter((t) => inMode(t.subject))}
+          events={explore ? [] : events || []}
           onOpenTest={openTestTab}
         />
       )}
@@ -1590,6 +1594,7 @@ export default function Opti() {
           onEvents={(f) => setEvents((cur) => f(cur || []))}
           onOpenTest={openTestTab}
           onTimetable={() => setTtOpen(true)}
+          start={calDay}
         />
       )}
       {tab === "settings" && (

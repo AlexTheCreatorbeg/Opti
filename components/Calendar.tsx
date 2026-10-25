@@ -36,14 +36,15 @@ interface Props {
   onEvents: (f: (cur: EventRow[]) => EventRow[]) => void;
   onOpenTest: (id: string) => void;
   onTimetable: () => void; // shows the weekly timetable, where it can be changed
+  start?: string | null; // the day to open on (YYYY-MM-DD); today when unset
 }
 
 export default function Calendar(p: Props) {
   const [today] = useState(() => dayKey(Date.now())); // the pane remounts on every visit, so this stays fresh
-  const [sel, setSel] = useState(() => startWeek(today)); // on a weekend, Monday is the next day with lessons
+  const [sel, setSel] = useState(() => p.start || startWeek(today)); // on a weekend, Monday is the next day with lessons
   const [mode, setMode] = useState<"week" | "month">("week");
-  const [view, setView] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
-  const [wk, setWk] = useState(() => startWeek(today)); // any day of the week shown in Week
+  const [view, setView] = useState(() => { const d = fromKey(p.start || today); return { y: d.getFullYear(), m: d.getMonth() }; });
+  const [wk, setWk] = useState(() => p.start || startWeek(today)); // any day of the week shown in Week
   const [form, setForm] = useState<{ kind: Kind; event: EventRow | null } | null>(null);
 
   const tests = (p.tests || []).filter((t) => t.date && findSubject(p.subjects, t.subject));
