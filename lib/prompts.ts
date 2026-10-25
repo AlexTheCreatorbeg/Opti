@@ -98,10 +98,10 @@ export function photoLine(kind: "attached" | "extra" | "figures" | null) {
   if (kind === "figures") return "\n\nThe photo(s) above show this task's drawings, graphs or tables from the textbook. Read the values you need from them.";
   return "";
 }
-// Material from the Add sheet: homework, a study book page or any text, in photos
-// and/or pasted text. It stands in for the Notion page.
-export type MaterialKind = "homework" | "book" | "text";
-const MATERIAL_WHAT: Record<MaterialKind, string> = { homework: "their homework", book: "a page from their study book", text: "some study material" };
+// Material from the Add sheet: homework, or study material (a study book page, class notes
+// or any text), in photos and/or pasted text. It stands in for the Notion page.
+export type MaterialKind = "homework" | "material";
+const MATERIAL_WHAT: Record<MaterialKind, string> = { homework: "their homework", material: "study material (a study book page, class notes or any text)" };
 export function materialLine(kind: MaterialKind, text: string, photos: number) {
   const t = text.trim();
   const where = photos && t ? "in the photo(s) above and the text below" : photos ? "in the photo(s) above" : "below";
@@ -638,4 +638,30 @@ Reply with only JSON.
 <material>
 ${input.slice(0, 20000) || "(see the photos)"}
 </material>`;
+}
+
+// ---------- Notebook: theory notes ----------
+
+// How a theory note is named: the topic only, never where it came from.
+const NAME_RULE = `2–6 words naming the theory topic, the way a textbook chapter would (e.g. "Aritmetinė progresija", "Niutono dėsniai", "Present Perfect"). Never page numbers, exercise numbers, "psl.", "uždavinys" or the word "theory".`;
+
+// Theory from material added on the Notebook tab (photos and/or text) as one clean note.
+export function theoryPrompt(s: Subject, text: string, focus: string, photos: number) {
+  const en = s.lang === "en" || s.kind === "eng";
+  const maths = s.kind === "calc" || s.kind === "phys" || s.kind === "eco";
+  const where = photos && text.trim() ? "in the photo(s) above and the text below" : photos ? "in the photo(s) above" : "below";
+  return `A Lithuanian high-school student studying ${s.name} gave you study material ${where}. Turn the theory in it into one clean Notebook note to learn from. Write in ${en ? "English" : "Lithuanian"}.
+Keep only the theory: definitions, rules, ${maths ? "formulas and their conditions, " : ""}key facts and methods, each with a short explanation and, where it helps, one short example. Copy facts faithfully from the material; don't add topics it doesn't cover. Leave out the exercises themselves and their answers.
+"md": the note in Markdown: "## " headings for the parts, short bullet points, ${maths ? `ALL maths in LaTeX ($...$ inline, $$...$$ on its own line), ` : ""}no HTML, no title line at the top.
+"title": ${NAME_RULE}${focus ? `\n\nThe student's instruction: ${focus}` : ""}
+Reply with only JSON: {"title": string, "md": string}${text.trim() ? `\n\n<material>\n${text.slice(0, 30000)}\n</material>` : ""}`;
+}
+
+// Names for Notebook notes from what they say, one per note, in the order given.
+export function namesPrompt(notes: { subject: string; md: string }[], lang: "lt" | "en") {
+  return `Here are ${notes.length} notes from a Lithuanian high-school student's Notebook. Name the theory each one is about, in ${lang === "en" ? "English" : "Lithuanian"} (English for an English-language note).
+Each name: ${NAME_RULE}
+Reply with only JSON: {"names": [string]}, exactly ${notes.length} names in the same order.
+
+${notes.map((n, i) => `<note n="${i + 1}" subject="${n.subject}">\n${n.md.slice(0, 2500)}\n</note>`).join("\n\n")}`;
 }

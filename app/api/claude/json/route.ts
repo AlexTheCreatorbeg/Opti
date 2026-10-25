@@ -99,6 +99,18 @@ const SCHEMAS = {
     required: ["title", "words"],
     additionalProperties: false,
   },
+  theory: {
+    type: "object",
+    properties: { title: { type: "string" }, md: { type: "string" } },
+    required: ["title", "md"],
+    additionalProperties: false,
+  },
+  names: {
+    type: "object",
+    properties: { names: { type: "array", items: { type: "string" } } },
+    required: ["names"],
+    additionalProperties: false,
+  },
   topics: {
     type: "object",
     properties: {
@@ -154,21 +166,21 @@ const SCHEMAS = {
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
 type ImageType = (typeof IMAGE_TYPES)[number];
 
-// One JSON answer: flashcards, an English word list or homework grouped into topics
-// from a prompt, or a timetable from a photo.
+// One JSON answer: flashcards, an English word list, homework grouped into topics, a theory
+// note from material or names for notes from a prompt, or a timetable from a photo.
 export async function POST(req: Request) {
   if (!hasClaudeKey()) return Response.json({ code: "no_key" }, { status: 503 });
   const b = (await req.json().catch(() => ({}))) as { kind?: string; prompt?: string; image?: string; mediaType?: string; images?: unknown; pagePhotos?: unknown; effort?: string };
-  // Solve Map and Physics Solve follow Solve's speed setting; everything else thinks at "medium".
+  // Solve Map and Physics Solve follow Solve's speed setting; naming notes is quick; everything else thinks at "medium".
   const solve = b.kind === "solvemap" || b.kind === "physsolve";
-  const effort = solve && (b.effort === "low" || b.effort === "high") ? b.effort : "medium";
+  const effort = solve && (b.effort === "low" || b.effort === "high") ? b.effort : b.kind === "names" ? "low" : "medium";
 
   let content: UserContent;
   let schema: (typeof SCHEMAS)[keyof typeof SCHEMAS] | typeof SOLVE_MAP_SCHEMA | typeof PHYS_SOLVE_SCHEMA;
   if (solve && typeof b.prompt === "string") {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     schema = b.kind === "solvemap" ? SOLVE_MAP_SCHEMA : PHYS_SOLVE_SCHEMA;
-  } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "words" || b.kind === "vocab" || b.kind === "topics") && typeof b.prompt === "string") {
+  } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "words" || b.kind === "vocab" || b.kind === "topics" || b.kind === "theory" || b.kind === "names") && typeof b.prompt === "string") {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     schema = SCHEMAS[b.kind];
   } else if (b.kind === "timetable" && typeof b.image === "string" && IMAGE_TYPES.includes(b.mediaType as ImageType)) {

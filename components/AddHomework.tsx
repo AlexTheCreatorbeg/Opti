@@ -11,8 +11,7 @@ const MAX_TEXT = 30000;
 
 const KINDS: [MaterialKind, string, string][] = [
   ["homework", "Homework", "e.g. 24. Simplify the expression…"],
-  ["book", "Study book", "e.g. the theory or exercises from the page…"],
-  ["text", "Text", "Paste notes, an article or any text to learn from…"],
+  ["material", "Material", "Paste the theory from a study book page, your class notes or any text…"],
 ];
 
 export interface AddInput {
@@ -20,16 +19,17 @@ export interface AddInput {
   text: string;
   kind: MaterialKind;
   note: string; // what to focus on, e.g. "only 24"
-  act: "solve" | "conspect" | "cards";
+  act: "solve" | "conspect" | "cards" | "theory"; // theory: written into the Notebook
   subject: SubjectCode | null; // null: Claude works out the subject
 }
 
 // The side button's sheet: drop, paste or choose photos (or paste text) of any
-// material, homework, a study book page or notes, then Solve, Conspect or Flashcards it.
-export default function AddHomework({ subjects, shot = [], onSubmit, onClose }: { subjects: Subject[]; shot?: File[]; onSubmit: (input: AddInput) => void; onClose: () => void }) {
+// homework (Solve, Conspect or Flashcards it) or study material (Conspect it, or Add to theory:
+// its theory goes into the Notebook). Opened from the Notebook (theory), Material comes first.
+export default function AddHomework({ subjects, shot = [], theory = false, onSubmit, onClose }: { subjects: Subject[]; shot?: File[]; theory?: boolean; onSubmit: (input: AddInput) => void; onClose: () => void }) {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [text, setText] = useState("");
-  const [kind, setKind] = useState<MaterialKind>("homework");
+  const [kind, setKind] = useState<MaterialKind>(theory ? "material" : "homework");
   const [note, setNote] = useState("");
   const [subject, setSubject] = useState<SubjectCode | "">("");
   const [err, setErr] = useState("");
@@ -108,7 +108,7 @@ export default function AddHomework({ subjects, shot = [], onSubmit, onClose }: 
           <h1 id="addTitle">Add material</h1>
           <button type="button" className="x" aria-label="Close" onClick={onClose}>×</button>
         </div>
-        <p className="note">Give Opti your homework, a study book page or any text. Claude solves it, writes a conspect or makes flashcards.</p>
+        <p className="note">{kind === "material" ? "Attach study material: a study book page, your class notes or any text. Claude writes a conspect of it, or adds its theory to your Notebook, named by its topic." : "Give Opti your homework. Claude solves it, writes a conspect or makes flashcards."}</p>
 
         <div className="seg" role="group" aria-label="What is it?" style={{ alignSelf: "flex-start" }}>
           {KINDS.map(([k, label]) => (
@@ -147,7 +147,7 @@ export default function AddHomework({ subjects, shot = [], onSubmit, onClose }: 
 
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <label className="lbl" htmlFor="addNote">Anything to focus on? <span style={{ color: "var(--muted)", fontWeight: 400 }}>(optional)</span></label>
-          <input className="field" id="addNote" placeholder="e.g. only exercise 24, or the part about photosynthesis" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
+          <input className="field" id="addNote" placeholder={kind === "material" ? "e.g. only the part about photosynthesis" : "e.g. only exercise 24"} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
         </div>
 
         <div className="ptsubj">
@@ -165,9 +165,18 @@ export default function AddHomework({ subjects, shot = [], onSubmit, onClose }: 
         <div className="ptbar">
           <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
           {reading > 0 && <span className="note">Opening photos…</span>}
-          <button type="button" className="btn ghost" disabled={!ready} onClick={() => go("conspect")}>Conspect</button>
-          <button type="button" className="btn ghost" disabled={!ready} onClick={() => go("cards")}>Flashcards</button>
-          <button type="button" className="btn" disabled={!ready} onClick={() => go("solve")}>Solve</button>
+          {kind === "material" ? (
+            <>
+              <button type="button" className="btn ghost" disabled={!ready} onClick={() => go("conspect")}>Conspect</button>
+              <button type="button" className="btn" disabled={!ready} onClick={() => go("theory")}>Add to theory</button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="btn ghost" disabled={!ready} onClick={() => go("conspect")}>Conspect</button>
+              <button type="button" className="btn ghost" disabled={!ready} onClick={() => go("cards")}>Flashcards</button>
+              <button type="button" className="btn" disabled={!ready} onClick={() => go("solve")}>Solve</button>
+            </>
+          )}
         </div>
       </div>
     </div>

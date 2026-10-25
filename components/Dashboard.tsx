@@ -13,7 +13,7 @@ export type DashTab = "subjects" | "tests" | "cards" | "stats" | "timetable" | "
 const IDEAS = ["Spanish", "Investing basics", "Python", "Chess openings", "Psychology", "Guitar theory"];
 
 // Notes that hold theory. Solutions, practice tests and flashcards stay in the Notebook.
-const THEORY: NoteKind[] = ["formulas", "conspect", "review"];
+const THEORY: NoteKind[] = ["theory", "formulas", "conspect", "review"];
 
 const greeting = (h: number) => (h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening");
 const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;

@@ -21,7 +21,7 @@ function useEsc(onClose: () => void, off = false) {
   }, [onClose, off]);
 }
 
-function Sheet({ title, onClose, children, wide, busy }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean; busy?: boolean }) {
+export function Sheet({ title, onClose, children, wide, busy }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean; busy?: boolean }) {
   useEsc(onClose, busy);
   return (
     <div className="overlay" onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
@@ -571,7 +571,7 @@ export function MakeSheet({ decks, deck: start, onAdd, onDone, onClose }: { deck
 
 // ---------- Save flashcards made on the Subjects tab into a deck ----------
 
-export function SaveToDeck({ cards, deck: start, onClose }: { cards: Card[]; deck: string; onClose: () => void }) {
+export function SaveToDeck({ cards, deck: start, onClose, intro, onStudy }: { cards: Card[]; deck: string; onClose: () => void; intro?: React.ReactNode; onStudy?: (deck: string) => void }) {
   const decks = useMemo(() => {
     const d = loadDecks();
     return deckTree((loadCache() || []).map((c) => c.deck).concat(d.extra));
@@ -579,6 +579,7 @@ export function SaveToDeck({ cards, deck: start, onClose }: { cards: Card[]; dec
   const [deck, setDeck] = useState(start);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ t: string; bad: boolean } | null>(null);
+  const [added, setAdded] = useState("");
 
   async function save() {
     if (busy || !deck.trim()) return;
@@ -591,17 +592,20 @@ export function SaveToDeck({ cards, deck: start, onClose }: { cards: Card[]; dec
       saveDecks({ ...loadDecks(), last: d });
     }
     setMsg(r.err ? { t: r.err, bad: true } : { t: `Added ${r.made.length} cards to ${d}. Study them under Flashcards on the Revise tab.`, bad: false });
+    if (!r.err) setAdded(d);
   }
 
   return (
     <Sheet title="Add to a flashcard deck" onClose={onClose} busy={busy}>
       <div className="fkform">
+        {intro}
         <p className="note">{cards.length} cards go into the deck, as new cards for spaced repetition.</p>
         <div><label className="lbl" htmlFor="sdDeck">Deck</label><DeckField id="sdDeck" decks={decks} value={deck} onChange={setDeck} /></div>
         {msg && <div className={"msg " + (msg.bad ? "bad" : "ok")} role="status">{msg.t}</div>}
         <div className="ptbar">
           <button className="btn ghost" type="button" disabled={busy} onClick={onClose}>{msg && !msg.bad ? "Close" : "Cancel"}</button>
           {!(msg && !msg.bad) && <button className="btn" type="button" disabled={busy || !deck.trim()} onClick={save}>{busy ? "Adding…" : "Add cards"}</button>}
+          {added && onStudy && <button className="btn" type="button" onClick={() => onStudy(added)}>Study now</button>}
         </div>
       </div>
     </Sheet>
