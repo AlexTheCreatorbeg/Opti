@@ -11,13 +11,13 @@ import { EVENT_KINDS, type EventKind, type EventRow, type TestRow } from "@/lib/
 import { useArmed } from "./useArmed";
 
 // The Calendar tab: every day's lessons from the timetable, with the tests and school
-// events marked on it. A test added here is a normal row of the Tests database, so the
-// Tests tab can get the student ready for it; events go to the Events database.
+// events marked on it. A test added here is a normal row of the Tests database, so the Revise
+// tab can get the student ready for it; events go to the Events database.
 
 type Kind = "Test" | EventKind;
 const KINDS: Kind[] = ["Test", ...EVENT_KINDS];
 const KIND_HINT: Record<Kind, string> = {
-  Test: "Shows on the Tests tab too, where you pick its topics and get ready for it.",
+  Test: "Shows on the Revise tab too, where you pick its topics and get ready for it.",
   Event: "Anything on at school: a concert, a meeting, a sports day.",
   Trip: "A school trip or excursion.",
   Deadline: "Something to hand in: a project, an essay, a form.",

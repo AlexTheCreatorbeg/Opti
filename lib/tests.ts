@@ -69,3 +69,13 @@ export function mergeTopics(saved: Topic[] | undefined, list: TaskRow[]): { topi
   const rest = list.filter((t) => !placed.has(t.id));
   return { topics: topics.concat(byPage(rest).map((g) => ({ ...g, name: saved ? `New · ${g.name}` : g.name }))), loose: saved ? rest.length : 0 };
 }
+
+// Every test has its own flashcard deck, inside the subject's: MTH::Derivatives test.
+// Flashcards made on the test go in it, and the Flashcards view links the deck back.
+export const testDeck = (t: Pick<TestRow, "subject" | "name">) => `${t.subject}::${t.name.replace(/::/g, " ").trim() || "Test"}`;
+
+// The test a deck belongs to: the deck itself or a deck inside it. Upcoming tests first.
+export function deckTest(deck: string, tests: TestRow[] | null, now = Date.now()) {
+  const mine = (tests || []).filter((t) => deck === testDeck(t) || deck.startsWith(testDeck(t) + "::"));
+  return mine.find((t) => isUpcoming(t, now)) || mine[0] || null;
+}

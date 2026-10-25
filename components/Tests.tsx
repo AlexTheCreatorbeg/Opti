@@ -5,17 +5,21 @@ import { UiError, getJson, painter, postJson, readStream } from "@/lib/client";
 import { mockTestPrompt, reviewHeads, reviewPrompt, sectionOf, testCardsPrompt, topicsPrompt, type TestMaterial } from "@/lib/prompts";
 import { KEYS, lsGet, lsSet } from "@/lib/storage";
 import { findSubject, type Subject, type SubjectCode } from "@/lib/subjects";
-import { STUDY_GOAL_MS, daysUntil, isUpcoming, mergeTopics, readiness, testDate, whenText, type Topic } from "@/lib/tests";
+import { addCards, limitsFor, loadBuried, loadCache, loadDecks, loadLog, reviewsToday, saveCache, saveDecks } from "@/lib/cardSync";
+import { deckCounts, inDeck } from "@/lib/srs";
+import { STUDY_GOAL_MS, daysUntil, isUpcoming, mergeTopics, readiness, testDate, testDeck, whenText, type Topic } from "@/lib/tests";
 import { dur, shortDate } from "@/lib/time";
 import type { Card, NoteKind, NoteRow, Session, TaskRow, TestRow } from "@/lib/types";
 import Prose from "./Prose";
 import { useArmed } from "./useArmed";
 
-// The Tests tab (atsiskaitymai). A test is a set of homework topics with a date. Opti
+// Tests on the Revise tab (atsiskaitymai). A test is a set of homework topics with a date. Opti
 // gathers everything the student did on them (the tasks in Notion and the Notebook notes
 // linked to those tasks: formulas, full solutions, conspects, flashcards) and turns it
 // into a review with all the theory and formulas, a practice test and flashcards. What it
-// makes goes back to the Notebook, linked to the test, so nothing is made twice.
+// makes goes back to the Notebook, linked to the test, so nothing is made twice. Its
+// flashcards also go into the test's own deck (testDeck), studied with spaced repetition
+// next door in Flashcards.
 
 type OutKind = "review" | "mock" | "cards";
 type View = "review" | "sheet" | "mock" | "cards";
@@ -52,6 +56,27 @@ function parseCards(md: string): Card[] {
 
 const loadTopics = () => lsGet<Record<string, Topic[]>>(KEYS.topics, {});
 
+// A test's deck as this device last saw it: how many cards, and how many to study today.
+export function deckInfo(t: Pick<TestRow, "subject" | "name">, now = Date.now()) {
+  const deck = testDeck(t);
+  const cards = (loadCache() || []).filter((c) => inDeck(c.deck, deck));
+  const n = deckCounts(cards, deck, now, limitsFor(loadDecks(), deck), loadBuried(now), reviewsToday(loadLog(), deck, now));
+  return { deck, total: cards.length, todo: n.new + n.learn + n.due, due: n.due };
+}
+
+// Puts flashcards into the test's deck, leaving out any whose question is already there.
+async function toDeck(t: TestRow, list: Card[]) {
+  const deck = testDeck(t);
+  const have = new Set((loadCache() || []).filter((c) => c.deck === deck).map((c) => c.front.trim()));
+  const fresh = list.filter((c) => !have.has(c.q.trim()));
+  const r = await addCards(fresh.map((c) => ({ front: c.q, back: c.a, deck, tags: ["test"], cloze: 0 })));
+  if (r.made.length) {
+    saveCache((loadCache() || []).concat(r.made));
+    saveDecks({ ...loadDecks(), last: deck });
+  }
+  return r.err;
+}
+
 interface Props {
   subjects: Subject[]; // School subjects
   tasks: TaskRow[] | null;
@@ -68,6 +93,7 @@ interface Props {
   onNotes: (f: (cur: NoteRow[]) => NoteRow[]) => void;
   onTasks: (code: SubjectCode, ids: string[]) => void; // opens these tasks on the Subjects tab, ticked
   onStudy: (t: TestRow) => string; // starts the timer; says why not when it can't
+  onStudyDeck: (deck: string) => void; // studies a test's deck in Flashcards
 }
 
 export default function Tests(p: Props) {
@@ -95,7 +121,7 @@ export default function Tests(p: Props) {
   const canMake = p.notionOk && !!p.tasks?.length;
 
   return (
-    <section id="paneTests" role="tabpanel" aria-labelledby="tabTests" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+    <section id="paneTests" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <div className="outhead">
         <div>
           <h1>Tests</h1>
@@ -151,13 +177,14 @@ function TestCard({ t, now, subjects, tasks, notes, sessions, onOpen }: Props & 
   const s = findSubject(subjects, t.subject);
   const r = readiness(t, tasks, notes, sessions);
   const d = daysUntil(t, now);
+  const k = deckInfo(t, now);
   return (
     <button type="button" className="testcard" style={{ "--subj": s?.color } as React.CSSProperties} onClick={() => onOpen(t.id)}>
       <span className="code">{t.subject}</span>
       <b className="name">{t.name}</b>
       <span className={"when" + (d != null && d <= 2 ? " soon" : "")}>{whenText(d)}{t.date ? " · " + testDate(t) : ""}</span>
       <span className="prog" role="img" aria-label={`${r.pct}% ready`}><span style={{ width: r.pct + "%" }} /></span>
-      <span className="st">{r.pct}% ready · {r.done}/{r.total} tasks done{t.topics.length ? ` · ${t.topics.length} ${t.topics.length === 1 ? "topic" : "topics"}` : ""}</span>
+      <span className="st">{r.pct}% ready · {r.done}/{r.total} tasks done{t.topics.length ? ` · ${t.topics.length} ${t.topics.length === 1 ? "topic" : "topics"}` : ""}{k.todo ? ` · ${k.todo} ${k.todo === 1 ? "card" : "cards"} to study` : ""}</span>
     </button>
   );
 }
@@ -241,7 +268,7 @@ function TestEditor({ test, subjects, tasks, claudeOk, onTests, onDone }: Props 
   }
 
   return (
-    <section role="tabpanel" aria-labelledby="tabTests" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+    <section style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <div className="outhead">
         <div>
           <h1>{test ? "Edit test" : "New test"}</h1>
@@ -365,6 +392,8 @@ function TestDetail(p: Props & { test: TestRow; now: number; onEdit: () => void 
   const [timerMsg, setTimerMsg] = useState("");
   const [delArmed, armDel] = useArmed();
   const [deleting, setDeleting] = useState(false);
+  const [deck, setDeck] = useState(() => deckInfo(test, p.now));
+  const [deckBusy, setDeckBusy] = useState(false);
   const ctlRef = useRef<AbortController | null>(null);
   useEffect(() => () => ctlRef.current?.abort(), []);
 
@@ -459,11 +488,38 @@ function TestDetail(p: Props & { test: TestRow; now: number; onEdit: () => void 
       setCi(0);
       setFlip(false);
       await keep("cards", { cards });
+      setStatus("Putting them in the test's deck…");
+      const e = await toDeck(test, cards);
+      setDeck(deckInfo(test));
+      if (e) setErr("The flashcards are in your Notebook, but not in the deck yet: " + e);
     } catch (e) {
       setErr(e instanceof UiError ? e.message : "Something went wrong. Try again.");
     } finally {
       setBusy(null);
       setStatus("");
+    }
+  }
+
+  // Flashcards made before tests had decks: read them from the Notebook and add them.
+  async function fillDeck() {
+    if (deckBusy) return;
+    setDeckBusy(true);
+    setErr("");
+    try {
+      let list = out.cards;
+      const n = outNote("cards");
+      if (!list && n) {
+        await readPages([n.id], () => {});
+        list = parseCards(pageCache.get(n.id) || "");
+      }
+      if (!list?.length) throw new UiError("Couldn't read these flashcards from Notion. Try again.");
+      const e = await toDeck(test, list);
+      if (e) setErr(e);
+      setDeck(deckInfo(test));
+    } catch (e) {
+      setErr(e instanceof UiError ? e.message : "Something went wrong. Try again.");
+    } finally {
+      setDeckBusy(false);
     }
   }
 
@@ -508,7 +564,7 @@ function TestDetail(p: Props & { test: TestRow; now: number; onEdit: () => void 
   const shownViews = views.filter((v) => v[2]);
 
   return (
-    <section role="tabpanel" aria-labelledby="tabTests" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+    <section style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <div>
         <button className="linkbtn" type="button" style={{ paddingLeft: 0 }} onClick={() => p.onOpen(null)}>← All tests</button>
         <div className="outhead">
@@ -549,7 +605,12 @@ function TestDetail(p: Props & { test: TestRow; now: number; onEdit: () => void 
             </li>
             <li className={r.cards ? "ok" : ""}>
               <span className="ck" aria-hidden="true" />
-              <span className="txt"><b>Flashcards</b><small>{r.cards ? "Made. Go through them once a day." : "Quick cards for every formula and rule."}</small></span>
+              <span className="txt"><b>Flashcards</b><small>{deck.total ? `${deck.total} in the ${deck.deck} deck · ${deck.todo ? deck.todo + " to study today" : "nothing due today"}` : r.cards ? "Made. Put them in a deck to study them a little every day." : "Quick cards for every formula and rule, studied a little every day."}</small></span>
+              {deck.total > 0 ? (
+                <button className={"btn sm" + (deck.todo ? "" : " ghost")} type="button" onClick={() => p.onStudyDeck(deck.deck)}>{deck.todo ? "Study deck" : "Open deck"}</button>
+              ) : r.cards && (
+                <button className="btn ghost sm" type="button" disabled={deckBusy || !p.notionOk} onClick={fillDeck}>{deckBusy ? "Adding…" : "Put in deck"}</button>
+              )}
             </li>
             <li className={r.ms >= STUDY_GOAL_MS ? "ok" : ""}>
               <span className="ck" aria-hidden="true" />
@@ -600,7 +661,7 @@ function TestDetail(p: Props & { test: TestRow; now: number; onEdit: () => void 
           <b>{r.mock ? "New practice test" : "Practice test"}</b><small>Tasks like the real test with points, the answers kept at the end</small>
         </button>
         <button className="act" type="button" disabled={!!busy || !p.claudeOk} onClick={makeCards}>
-          <b>{r.cards ? "New flashcards" : "Flashcards"}</b><small>15–30 cards on every formula, rule and method</small>
+          <b>{r.cards ? "New flashcards" : "Flashcards"}</b><small>15–30 cards on every formula, rule and method, added to this test&apos;s deck</small>
         </button>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>

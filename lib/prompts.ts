@@ -524,3 +524,32 @@ Reply with only JSON.
 ${input.slice(0, 20000)}
 </input>`;
 }
+
+// Word cards from dropped material (text and/or photos), of one kind: see lib/wordCards.ts.
+export function wordCardsPrompt(input: string, kind: "synonym" | "definition" | "gap" | "translation", count: number, photos: number) {
+  const what = {
+    synonym: "\"synonyms\" matters most: 1 to 3 common synonyms that point clearly to the word, never the word itself or a form of it.",
+    definition: "\"definition\" matters most: a short, simple English definition that points clearly to this word and not to a near synonym. Never use the word or a form of it in the definition.",
+    gap: "\"sentence\" matters most: one natural sentence where the word is replaced by ______ (six underscores) and only this word fits. \"form\" is the exact form that fills the gap (e.g. \"mitigated\" for \"mitigate\"). If the material has sentences with the word, use them.",
+    translation: "\"lt\" matters most: the most usual Lithuanian translation (the student sees it and types the English word). If the material is Lithuanian words, \"word\" is their usual English translation.",
+  }[kind];
+  return `You write English vocabulary flashcards for a Lithuanian student preparing for C1 / the English VBE exam.
+The material${photos ? ` (${photos === 1 ? "the photo" : "the photos"} and any text below)` : " below"} is either a list of words and phrases (make one card for each, keep them in order) or a text (pick about ${count} useful C1-level words and phrases from it).
+For each word fill every field:
+- "word": the dictionary form the student must type (keep phrasal verbs, idioms and phrases whole).
+- "pos": what the word is: noun, verb, adjective, adverb, phrasal verb, idiom, phrase, preposition, conjunction or other. Judge it by how it is used in the material.
+- "synonyms": 1 to 3 synonyms.
+- "definition": a short, simple English definition.
+- "sentence": a sentence with the word replaced by ______.
+- "form": the form that fills that gap.
+- "lt": the Lithuanian translation.
+- "example": one natural sentence using the word, C1 style.
+- "tip": one short tip: a typical collocation, the preposition it takes, or a common mistake.
+${what}
+"title": 2-5 words naming the set.
+Reply with only JSON.
+
+<material>
+${input.slice(0, 20000) || "(see the photos)"}
+</material>`;
+}
