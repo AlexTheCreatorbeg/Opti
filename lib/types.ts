@@ -54,7 +54,11 @@ export interface TaskRow {
 }
 
 // solution: a finished Solve, kept whole. review and mock: made on the Tests tab.
-export type NoteKind = "formulas" | "conspect" | "cards" | "solution" | "review" | "mock";
+// theory: written from material added on the Notebook tab.
+export type NoteKind = "formulas" | "conspect" | "cards" | "solution" | "review" | "mock" | "theory";
+
+// Notes that are theory: they can be pinned to a test and turned into flashcards.
+export const THEORY_KINDS: NoteKind[] = ["theory", "formulas", "conspect"];
 
 // One row of the Notebook database in Notion.
 export interface NoteRow {

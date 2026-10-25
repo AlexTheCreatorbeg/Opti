@@ -11,11 +11,11 @@ export async function GET() {
   }
 }
 
-// POST /api/notes saves a conspect, formulas or flashcards to the Notebook.
+// POST /api/notes saves a conspect, formulas, theory or flashcards to the Notebook.
 export async function POST(req: Request) {
   const b = (await req.json().catch(() => ({}))) as { subject?: string; kind?: NoteKind; title?: string; taskId?: string | null; md?: string; cards?: Card[] };
   const s = await subjectFor(b.subject);
-  const kind = b.kind && ["formulas", "conspect", "cards", "solution", "review", "mock"].includes(b.kind) ? b.kind : null;
+  const kind = b.kind && ["formulas", "conspect", "cards", "solution", "review", "mock", "theory"].includes(b.kind) ? b.kind : null;
   const cards = Array.isArray(b.cards) ? b.cards.filter((c) => c && typeof c.q === "string" && typeof c.a === "string").slice(0, 60) : undefined;
   if (!s || !kind || !b.title || (kind === "cards" ? !cards?.length : typeof b.md !== "string" || !b.md.trim()))
     return Response.json({ code: "bad_request" }, { status: 400 });

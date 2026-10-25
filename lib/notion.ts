@@ -294,7 +294,7 @@ export async function uploadImage(data: Buffer, mediaType: string, name: string)
 }
 
 // Notion adds a select option the first time a page uses it, so new kinds need no setup.
-const KIND_NAME: Record<NoteKind, string> = { formulas: "Formulas", conspect: "Conspect", cards: "Flashcards", solution: "Solution", review: "Test review", mock: "Mock test" };
+const KIND_NAME: Record<NoteKind, string> = { formulas: "Formulas", conspect: "Conspect", cards: "Flashcards", solution: "Solution", review: "Test review", mock: "Mock test", theory: "Theory" };
 const KIND_OF: Record<string, NoteKind> = Object.fromEntries(Object.entries(KIND_NAME).map(([k, v]) => [v, k as NoteKind]));
 
 export async function listNotes(): Promise<NoteRow[]> {
@@ -333,6 +333,10 @@ export async function createNote(n: { subject: SubjectCode; kind: NoteKind; titl
     : mdToBlocks(n.md || "");
   await appendBlocks(p.id, blocks);
   return { id: p.id, url: p.url, subject: n.subject, kind: n.kind, title: n.title, taskId: n.taskId || null, created: Date.parse(p.created_time) };
+}
+
+export async function renameNote(id: string, title: string) {
+  await call(`/pages/${id}`, "PATCH", { properties: { Title: { title: plainRt(title) } } });
 }
 
 // Moves a page to Notion's trash, where it can still be restored.

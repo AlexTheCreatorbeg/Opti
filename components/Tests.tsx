@@ -9,7 +9,7 @@ import { addCards, limitsFor, loadBuried, loadCache, loadDecks, loadLog, reviews
 import { deckCounts, inDeck } from "@/lib/srs";
 import { STUDY_GOAL_MS, daysUntil, isUpcoming, mergeTopics, readiness, testDate, testDeck, whenText, type Topic } from "@/lib/tests";
 import { dur, shortDate } from "@/lib/time";
-import type { Card, NoteKind, NoteRow, Session, TaskRow, TestRow } from "@/lib/types";
+import { THEORY_KINDS, type Card, type NoteKind, type NoteRow, type Session, type TaskRow, type TestRow } from "@/lib/types";
 import Prose from "./Prose";
 import { useArmed } from "./useArmed";
 
@@ -22,11 +22,11 @@ import { useArmed } from "./useArmed";
 // next door in Flashcards.
 
 type OutKind = "review" | "mock" | "cards";
-type View = "review" | "sheet" | "mock" | "cards";
+type View = "review" | "sheet" | "mock" | "cards" | "theory"; // theory: the Notebook notes pinned to the test
 const OUT_TITLE: Record<OutKind, string> = { review: "Review", mock: "Practice test", cards: "Flashcards" };
 // Notebook notes that feed a review: what the student made while doing the homework.
-const INPUT_KINDS: NoteKind[] = ["formulas", "solution", "conspect", "cards"];
-const INPUT_NAME: Partial<Record<NoteKind, string>> = { formulas: "Formulas", solution: "Full solution", conspect: "Conspect", cards: "Flashcards" };
+const INPUT_KINDS: NoteKind[] = ["formulas", "solution", "conspect", "cards", "theory"];
+const INPUT_NAME: Partial<Record<NoteKind, string>> = { formulas: "Formulas", solution: "Full solution", conspect: "Conspect", cards: "Flashcards", theory: "Theory" };
 const MAX_TASKS = 60;
 
 // Page bodies read from Notion this visit, so a second review doesn't read them again.
@@ -375,7 +375,10 @@ function TestDetail(p: Props & { test: TestRow; now: number; onEdit: () => void 
   const r = readiness(test, tasks, notes, sessions);
   const d = daysUntil(test, p.now);
   const outNote = (k: OutKind) => (notes || []).find((n) => test.noteIds.includes(n.id) && n.kind === k) || null;
-  const firstView: View = outNote("review") ? "review" : outNote("mock") ? "mock" : outNote("cards") ? "cards" : "review";
+  const pinnable = (notes || []).filter((n) => n.subject === test.subject && THEORY_KINDS.includes(n.kind) && !test.noteIds.includes(n.id));
+  // Theory pinned from the Notebook, kept in the same Notes relation as the review.
+  const pinned = (notes || []).filter((n) => test.noteIds.includes(n.id) && THEORY_KINDS.includes(n.kind));
+  const firstView: View = outNote("review") ? "review" : outNote("mock") ? "mock" : outNote("cards") ? "cards" : pinned.length ? "theory" : "review";
 
   const [view, setView] = useState<View>(firstView);
   const [out, setOut] = useState<{ review?: string; mock?: string; cards?: Card[] }>({});
@@ -394,16 +397,19 @@ function TestDetail(p: Props & { test: TestRow; now: number; onEdit: () => void 
   const [deleting, setDeleting] = useState(false);
   const [deck, setDeck] = useState(() => deckInfo(test, p.now));
   const [deckBusy, setDeckBusy] = useState(false);
+  const [pinOpen, setPinOpen] = useState(false);
+  const [pinBusy, setPinBusy] = useState(false);
+  const [theoryMd, setTheoryMd] = useState<Record<string, string>>({});
   const ctlRef = useRef<AbortController | null>(null);
   useEffect(() => () => ctlRef.current?.abort(), []);
 
-  const kindOf = (v: View): OutKind => (v === "sheet" ? "review" : v);
+  const kindOf = (v: View): OutKind | null => (v === "sheet" ? "review" : v === "theory" ? null : v);
 
   // A review, practice test or flashcards saved earlier is read from the Notebook when shown.
   useEffect(() => {
     const k = kindOf(view);
-    const n = outNote(k);
-    if (!n || out[k] || busy) return;
+    const n = k && outNote(k);
+    if (!k || !n || out[k] || busy) return;
     let gone = false;
     (async () => {
       setLoading(true);
@@ -422,11 +428,51 @@ function TestDetail(p: Props & { test: TestRow; now: number; onEdit: () => void 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, test.noteIds.join(), notes?.length]);
 
+  // Pinned theory is read from the Notebook when its view opens.
+  const pinnedIds = pinned.map((n) => n.id).join();
+  useEffect(() => {
+    if (view !== "theory") return;
+    const need = pinnedIds.split(",").filter((id) => id && !(id in theoryMd));
+    if (!need.length) return;
+    let gone = false;
+    (async () => {
+      setLoading(true);
+      try {
+        await readPages(need, () => {});
+        if (!gone) setTheoryMd((m) => ({ ...m, ...Object.fromEntries(need.map((id) => [id, pageCache.get(id) || ""])) }));
+      } catch (e) {
+        if (!gone) setErr((e as Error).message || "Couldn't read it from Notion. Try again.");
+      } finally {
+        if (!gone) setLoading(false);
+      }
+    })();
+    return () => { gone = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, pinnedIds]);
+
+  // Pins a Notebook note to this test, or unpins it.
+  async function pinNote(id: string, on: boolean) {
+    if (pinBusy || !id) return;
+    setPinBusy(true);
+    setErr("");
+    try {
+      const ids = on ? test.noteIds.concat(id) : test.noteIds.filter((x) => x !== id);
+      const u = await postJson("/api/tests/" + test.id, { noteIds: ids }, "PATCH");
+      p.onTests((cur) => cur.map((x) => (x.id === test.id ? (u.test as TestRow) : x)));
+      setPinOpen(false);
+      if (on) setView("theory");
+    } catch (e) {
+      setErr((e as Error).message || "Pinning failed. Try again.");
+    } finally {
+      setPinBusy(false);
+    }
+  }
+
   // Everything the student did on this test's homework, read from Notion.
   async function gather(): Promise<TestMaterial> {
     const rows = test.taskIds.map((id) => (tasks || []).find((t) => t.id === id)).filter((t): t is TaskRow => !!t).sort((a, b) => coursePos(a) - coursePos(b));
-    if (!rows.length) throw new UiError(test.taskIds.length ? "The homework of this test isn't in Notion any more. Edit the test and pick topics again." : "This test has no topics yet. Edit it and tick the homework it covers.");
-    const linked = (notes || []).filter((n) => n.taskId && test.taskIds.includes(n.taskId) && INPUT_KINDS.includes(n.kind) && !test.noteIds.includes(n.id));
+    if (!rows.length && !pinned.length) throw new UiError(test.taskIds.length ? "The homework of this test isn't in Notion any more. Edit the test and pick topics again." : "This test has no topics yet. Edit it and tick the homework it covers, or pin theory to it from the Notebook.");
+    const linked = (notes || []).filter((n) => n.taskId && test.taskIds.includes(n.taskId) && INPUT_KINDS.includes(n.kind) && !test.noteIds.includes(n.id)).concat(pinned);
     await readPages(rows.map((t) => t.id).concat(linked.map((n) => n.id)), (done, all) => setStatus(`Reading your homework and notes from Notion… ${done}/${all}`));
     const tasksMd = rows.map((t) => `## ${taskLabel(t)}\n${pageCache.get(t.id) || ""}`).join("\n\n");
     const notesMd = linked.map((n) => `## ${INPUT_NAME[n.kind]} · ${n.title}\n${cap(pageCache.get(n.id) || "", n.kind === "solution" ? 3500 : 6000)}`).join("\n\n");
@@ -549,6 +595,7 @@ function TestDetail(p: Props & { test: TestRow; now: number; onEdit: () => void 
 
   const k = kindOf(view);
   const review = out.review || "";
+  const theoryShown = pinned.map((n) => (n.id in theoryMd ? `## ${n.title}\n\n${theoryMd[n.id]}` : "")).filter(Boolean).join("\n\n");
   const shownMd = view === "sheet" ? sectionOf(review, H.sheet) : view === "review" ? review : view === "mock" ? out.mock || "" : "";
   const ansAt = view === "mock" ? shownMd.search(new RegExp(`^##\\s+${H.ans}`, "m")) : -1;
   const linkedIn = (notes || []).filter((n) => n.taskId && test.taskIds.includes(n.taskId) && INPUT_KINDS.includes(n.kind) && !test.noteIds.includes(n.id));
@@ -560,6 +607,7 @@ function TestDetail(p: Props & { test: TestRow; now: number; onEdit: () => void 
     ["sheet", H.sheet, !!(outNote("review") || out.review)],
     ["mock", "Practice test", !!(outNote("mock") || out.mock || busy === "mock")],
     ["cards", "Flashcards", !!(outNote("cards") || out.cards || busy === "cards")],
+    ["theory", "Pinned theory", pinned.length > 0],
   ];
   const shownViews = views.filter((v) => v[2]);
 
@@ -597,7 +645,29 @@ function TestDetail(p: Props & { test: TestRow; now: number; onEdit: () => void 
             </li>
             <li className={r.review ? "ok" : ""}>
               <span className="ck" aria-hidden="true" />
-              <span className="txt"><b>Review</b><small>{r.review ? "All the theory and formulas, saved in your Notebook." : "Theory and every formula from these topics."}</small></span>
+              <span className="txt">
+                <b>Review</b>
+                <small>{r.review ? "All the theory and formulas, saved in your Notebook." : "Theory and every formula from these topics."}{pinned.length ? ` Your pinned theory goes into it.` : ""}</small>
+                <span className="pinlist">
+                  {pinned.map((n) => (
+                    <button key={n.id} className="fchip" type="button" title="Show pinned theory" onClick={() => { setView("theory"); setShowAns(false); }}>📌 {n.title}</button>
+                  ))}
+                  {!pinOpen && <button className="fchip" type="button" disabled={!p.notionOk} onClick={() => setPinOpen(true)}>+ Pin theory</button>}
+                </span>
+                {pinOpen && (
+                  <span className="taskrow" style={{ marginTop: 8 }}>
+                    {pinnable.length ? (
+                      <select className="field" aria-label="Theory to pin" defaultValue="" disabled={pinBusy} onChange={(e) => pinNote(e.target.value, true)}>
+                        <option value="" disabled>Pick {test.subject} theory from the Notebook…</option>
+                        {pinnable.map((n) => <option key={n.id} value={n.id}>{n.title}</option>)}
+                      </select>
+                    ) : (
+                      <small>No more {test.subject} theory in the Notebook. Add some with Add material on the Notebook tab.</small>
+                    )}
+                    <button className="btn ghost sm" type="button" disabled={pinBusy} onClick={() => setPinOpen(false)}>{pinBusy ? "Pinning…" : "Cancel"}</button>
+                  </span>
+                )}
+              </span>
             </li>
             <li className={r.mock ? "ok" : ""}>
               <span className="ck" aria-hidden="true" />
@@ -625,7 +695,8 @@ function TestDetail(p: Props & { test: TestRow; now: number; onEdit: () => void 
           <h2>What Opti uses</h2>
           <p className="note">
             {r.total} homework {r.total === 1 ? "task" : "tasks"}
-            {linkedIn.length ? ` and ${linkedIn.length} ${linkedIn.length === 1 ? "note" : "notes"} you saved on them (${[...new Set(linkedIn.map((n) => INPUT_NAME[n.kind]))].join(", ").toLowerCase()})` : ""}.
+            {linkedIn.length ? ` and ${linkedIn.length} ${linkedIn.length === 1 ? "note" : "notes"} you saved on them (${[...new Set(linkedIn.map((n) => INPUT_NAME[n.kind]))].join(", ").toLowerCase()})` : ""}
+            {pinned.length ? `, plus ${pinned.length} pinned theory ${pinned.length === 1 ? "note" : "notes"}` : ""}.
             {" "}Finished Solve tasks save their full solution to the Notebook, so the review gets better the more you solve.
           </p>
           <details className="hwlist">
@@ -679,16 +750,23 @@ function TestDetail(p: Props & { test: TestRow; now: number; onEdit: () => void 
             ) : <h2>{busy ? OUT_TITLE[busy] : ""}</h2>}
             <div className="actions">
               {busy && busy !== "cards" && <button className="btn ghost sm" type="button" onClick={() => ctlRef.current?.abort()}>Stop</button>}
-              {!busy && outNote(k) && <a className="btn ghost sm" href={outNote(k)!.url} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>Open in Notion</a>}
+              {!busy && k && outNote(k) && <a className="btn ghost sm" href={outNote(k)!.url} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>Open in Notion</a>}
               {!busy && shownMd && <button className="btn ghost sm" type="button" onClick={() => window.print()}>Print</button>}
             </div>
           </div>
           {status && <div className="status"><span className="spin" aria-hidden="true" /><span>{status}</span></div>}
           {err && <div className="msg bad" role="alert">{err}</div>}
           {loading && !status && <p className="note">Loading from your Notebook…</p>}
-          {outNote(k) && !busy && <p className="note">Made {shortDate(outNote(k)!.created)}.</p>}
+          {k && outNote(k) && !busy && <p className="note">Made {shortDate(outNote(k)!.created)}.</p>}
 
-          {view === "cards" ? (
+          {view === "theory" ? (
+            <>
+              {theoryShown && <div className="printable"><Prose text={theoryShown} /></div>}
+              <div className="actions">
+                {pinned.map((n) => <button key={n.id} className="linkbtn" type="button" disabled={pinBusy} onClick={() => pinNote(n.id, false)}>Unpin {n.title}</button>)}
+              </div>
+            </>
+          ) : view === "cards" ? (
             card ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                 <div className="fc">

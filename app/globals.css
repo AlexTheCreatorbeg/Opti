@@ -970,3 +970,15 @@ kbd{font:600 11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid
 }
 /* "Dashboard" is the longest tab name: a little more room on the phone's bar */
 @media (max-width:760px){#tabHome{flex:1.35}}
+
+/* ---------- Notebook: theory library ---------- */
+.pill.kt{background:#172430;color:#8CC8F0}
+.pill.kp{background:transparent;border:1px solid var(--line);color:var(--muted);font-weight:500}
+.nbpanel{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.nbpanel .taskrow .field{flex:1}
+.nbpreview{max-height:52vh;overflow:auto;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.nbold{flex-wrap:wrap}
+.nbold>span:first-child{flex:1 1 260px}
+.nbold .bad{flex-basis:100%;color:#FFC4BB}
+.pinlist{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.pinlist .fchip{min-height:32px;font-size:13px;padding:0 12px}

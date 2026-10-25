@@ -13,6 +13,7 @@ import { ACT_NAME, FEATURES, MODES, SUBJECTS, TITLES, featureInfo, findSubject, 
 import { clock, dayKey } from "@/lib/time";
 import { cleanTT, type Day } from "@/lib/timetable";
 import { daysUntil as daysUntilOf, isUpcoming, whenText } from "@/lib/tests";
+import { nameNotes } from "@/lib/notebook";
 import { elapsed, type Active, type Card, type Note, type NoteRow, type Offer, type Photo, type SavedResult, type Session, type TaskRow, type TaskStatus, type TestRow, type EventRow, type FoundExercise, type VocabWord } from "@/lib/types";
 import AddHomework, { type AddInput } from "./AddHomework";
 import { SaveToDeck } from "./CardSheets";
@@ -34,6 +35,9 @@ import Calendar from "./Calendar";
 import { useArmed } from "./useArmed";
 
 // "59 psl., 11" or "59 psl., 11, 12" — groups exercises by textbook page.
+// The language a subject's notes are named in.
+const noteLang = (s: Subject): "lt" | "en" => (s.lang === "en" || s.kind === "eng" ? "en" : "lt");
+
 function exerciseRef(rows: TaskRow[]) {
   const byPage = new Map<string, string[]>();
   for (const t of rows) {
@@ -81,7 +85,7 @@ const HASH_REV: Record<string, RevView> = { "#tests": "tests", "#flashcards": "c
 
 const SETUP_MSG = "Opti needs its keys. Add ANTHROPIC_API_KEY and NOTION_TOKEN to .env.local (see .env.example), then restart the dev server.";
 const MATERIAL_LABEL: Record<MaterialKind, string> = { homework: "Homework from photo", book: "Study book page", text: "Pasted text" };
-const KIND_LABEL ={ formulas: "Formulas", conspect: "Conspect", cards: "Flashcards", solution: "Solution", review: "Test review", mock: "Practice test" } as const;
+const KIND_LABEL ={ formulas: "Formulas", conspect: "Conspect", cards: "Flashcards", solution: "Solution", review: "Test review", mock: "Practice test", theory: "Theory" } as const;
 
 interface Result {
   subject: SubjectCode;
@@ -234,7 +238,8 @@ export default function Opti() {
   const tabsRef = useRef<HTMLDivElement>(null);
   const attachRef = useRef<HTMLInputElement>(null);
   const scanRef = useRef<HTMLInputElement>(null);
-  const [adding, setAdding] = useState(false); // the side button's Add homework sheet
+  const [adding, setAdding] = useState<false | "side" | "notes">(false); // the Add material sheet, opened from the side button or the Notebook
+  const [theoryIn, setTheoryIn] = useState<AddInput | null>(null); // material on its way to the Notebook as theory
   const [custom, setCustom] = useState<Subject[]>(() => lsGet<Subject[]>(KEYS.subjects, [])); // the student's own subjects
   const [editing, setEditing] = useState<Subject | "new" | null>(null); // the subject editor
   const [newName, setNewName] = useState(""); // a name suggested for a new topic
@@ -250,9 +255,9 @@ export default function Opti() {
   // On a phone, Add homework opens the camera straight away; the shot lands in the sheet.
   const camRef = useRef<HTMLInputElement>(null);
   const [shot, setShot] = useState<File[]>([]);
-  const openAdd = () => {
+  const openAdd = (from: "side" | "notes" = "side") => {
     setShot([]);
-    setAdding(true);
+    setAdding(from);
     if (matchMedia("(pointer: coarse)").matches) camRef.current?.click();
   };
 
@@ -708,8 +713,9 @@ export default function Opti() {
         const text = await streamAnswer({ prompt: conspectPrompt(s, content, n) + extra, ...media });
         if (text == null) return;
         saveResult({ subject: s.code, act, task: label, title, text, cards: null });
-        if (!hasNote(s.code, "conspect", label))
-          setOffer({ note: { subject: s.code, kind: "conspect", title: label, taskId: task?.id || null, md: text }, text: `Save this conspect to your ${s.code} Notebook in Notion?`, state: "ask" });
+        const [name] = await nameNotes([{ subject: s.code, md: text, title: label }], noteLang(s));
+        if (!hasNote(s.code, "conspect", name || label))
+          setOffer({ note: { subject: s.code, kind: "conspect", title: name || label, taskId: task?.id || null, md: text }, text: `Save this conspect${name ? ` on "${name}"` : ""} to your ${s.code} Notebook in Notion?`, state: "ask" });
       } else {
         await makeCards(s, cardsPrompt(s, content, n) + extra, media, title, label, task?.id || null);
       }
@@ -823,13 +829,20 @@ export default function Opti() {
       if (!code || !byCode(code)) return setScan({ from: "side", subject: null, busy: false, text: "Opti couldn't tell the subject. Open Add again and pick one.", bad: true });
       setScan(null);
     }
+    // Theory goes to the Notebook, where Claude writes it and the student checks it before it is saved.
+    if (input.act === "theory") {
+      const ts = byCode(code);
+      if (ts && subjectMode(ts) !== mode) setModeState(subjectMode(ts));
+      setTab("notes");
+      return setTheoryIn({ ...input, subject: code });
+    }
     setTab("subjects");
     setCurrent(code);
     setPhotos(input.photos);
     setPhotoErr("");
     setNote(input.note);
     setTaskSel([]);
-    runAction(input.act, code, input.note, [], undefined, { kind: input.kind, text: input.text, photos: input.photos });
+    runAction(input.act as Act, code, input.note, [], undefined, { kind: input.kind, text: input.text, photos: input.photos });
   }
 
   // Step 2: the exercises go to Notion, the ticked ones as homework and the rest as extra
@@ -933,13 +946,17 @@ export default function Opti() {
     const ls = lastSolve.current;
     if (status === "done" && a.act === "solve" && ls && ls.subject === a.subject) {
       const md = extractTheory(ls.text);
-      // Name the note after the textbook page and exercise, not Claude's topic name.
       const rows = ids.map((id) => tasks?.find((t) => t.id === id)).filter((t): t is TaskRow => !!t);
       const ref = exerciseRef(rows);
-      const title = ref ? (rows.length === 1 && rows[0].title ? `${ref} · ${rows[0].title}` : ref) : ls.task;
-      if (!hasNote(a.subject, "solution", title)) keepSolution({ subject: a.subject, kind: "solution", title: title.slice(0, 120), taskId: ls.taskId, md: ls.text.slice(0, 60000) });
-      if (md && !hasNote(a.subject, "formulas", title))
-        setOffer({ note: { subject: a.subject, kind: "formulas", title, taskId: ls.taskId, md }, text: `Nice work. Save the key formulas and rules from ${ref || `"${ls.task}"`} to your ${a.subject} Notebook?`, state: "ask" });
+      const s = byCode(a.subject);
+      // The Notebook names the theory, never the page and exercise it came from.
+      (async () => {
+        const [title] = await nameNotes([{ subject: a.subject, md: md || ls.text, title: rows.length === 1 ? rows[0].title : ls.task }], s ? noteLang(s) : "lt");
+        const name = (title || (rows.length === 1 ? rows[0].title : "") || ls.task).slice(0, 120);
+        if (!notes?.some((x) => x.kind === "solution" && !!ls.taskId && x.taskId === ls.taskId)) keepSolution({ subject: a.subject, kind: "solution", title: name, taskId: ls.taskId, md: ls.text.slice(0, 60000) });
+        if (md && !hasNote(a.subject, "formulas", name))
+          setOffer({ note: { subject: a.subject, kind: "formulas", title: name, taskId: ls.taskId, md }, text: `Nice work. Save the key formulas and rules of "${name}"${ref ? ` (from ${ref})` : ""} to your ${a.subject} Notebook?`, state: "ask" });
+      })();
     }
   }
 
@@ -1138,7 +1155,7 @@ export default function Opti() {
             <span className="lab">Topic</span>
           </button>
         ) : (
-          <button className="sidecam" type="button" disabled={!!scan?.busy} onClick={openAdd} title="Add material" aria-label="Add material: homework, a study book page or text. Solve it, make a conspect or flashcards.">
+          <button className="sidecam" type="button" disabled={!!scan?.busy} onClick={() => openAdd()} title="Add material" aria-label="Add material: homework, a study book page or text. Solve it, make a conspect or flashcards.">
             <span className="ring">
               {scan?.busy && scan.from === "side" ? <span className="spin" aria-hidden="true" /> : (
                 <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
@@ -1478,7 +1495,7 @@ export default function Opti() {
       )}
 
       <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { setShot(Array.from(e.target.files || [])); e.target.value = ""; }} />
-      {adding && <AddHomework subjects={schoolSubjects} shot={shot} onSubmit={addMaterial} onClose={closeAdd} />}
+      {adding && <AddHomework subjects={adding === "notes" ? modeSubjects : schoolSubjects} shot={shot} theory={adding === "notes"} onSubmit={addMaterial} onClose={closeAdd} />}
       {found && <PhotoTasks pick={found} subjects={schoolSubjects} saving={pickSaving} err={pickErr} onSave={savePicked} onClose={() => { if (!pickSaving) setFound(null); }} />}
 
       {editing && (
@@ -1605,7 +1622,25 @@ export default function Opti() {
           }
         />
       )}
-      {tab === "notes" && <Notebook notes={notes && notes.filter((x) => inMode(x.subject))} err={notesErr} kinds={KIND_LABEL} subjects={modeSubjects} onDelete={deleteNote} />}
+      {tab === "notes" && (
+        <Notebook
+          notes={notes && notes.filter((x) => inMode(x.subject))}
+          err={notesErr}
+          kinds={KIND_LABEL}
+          subjects={modeSubjects}
+          tests={explore ? [] : (tests || []).filter((t) => inMode(t.subject))}
+          claudeOk={!!svc?.claude}
+          notionOk={!svc || svc.notion}
+          onDelete={deleteNote}
+          onNotes={(f) => setNotes((cur) => f(cur || []))}
+          onTests={(f) => setTests((cur) => f(cur || []))}
+          onOpenTest={openTestTab}
+          onStudyDeck={studyDeck}
+          onAdd={() => openAdd("notes")}
+          incoming={theoryIn}
+          onIncomingDone={() => setTheoryIn(null)}
+        />
+      )}
       {tab === "stats" && <Homework sessions={sessions.filter((x) => inMode(x.subject))} subjects={modeSubjects} mode={mode} goalMin={goalMin} onGoal={setGoalMin} onDelete={(id) => setSessions((c) => c.filter((x) => x.id !== id))} />}
       {tab === "timetable" && !explore && ttOpen && <Timetable tt={tt} onSave={setTt} onBack={() => setTtOpen(false)} />}
       {tab === "timetable" && !explore && !ttOpen && (
