@@ -187,7 +187,15 @@ select.field:disabled{opacity:.6}
 .tasklist input[type=checkbox]:disabled{cursor:not-allowed;opacity:.4}
 .tasklist .tname{overflow-wrap:anywhere;font-size:15px}
 .tasklist li.isdone .tname{color:var(--muted)}
-.tasklist .pill,.tasklist a.linkbtn{flex:none;text-decoration:none}
+.tasklist .pill,.tasklist .linkbtn{flex:none;text-decoration:none}
+.extra summary{cursor:pointer;font-size:14px;font-weight:600;padding:8px 0;min-height:44px;display:flex;align-items:center;gap:6px}
+.extra summary::-webkit-details-marker{display:none}
+.extra summary::before{content:"▸";color:var(--muted);transition:transform .15s}
+.extra[open] summary::before{transform:rotate(90deg)}
+.extra .tasklist{margin-top:4px}
+.tasklist li:has(.mv){flex-wrap:wrap;column-gap:12px}
+.tasklist li:has(.mv) label{flex:1 1 220px}
+.tasklist .mv{margin-left:auto}
 .photos{display:flex;flex-direction:column;gap:10px;padding-top:4px;border-top:1px solid var(--line)}
 .photobtns{display:flex;flex-wrap:wrap;gap:8px;padding-top:12px}
 .thumbs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
@@ -246,6 +254,9 @@ body:has(.siderail){padding-left:calc(84px + 16px)}
 .sheet .x{flex:none;width:36px;height:36px;border-radius:50%;border:0;background:var(--panel2);color:var(--fg);font:600 20px/1 var(--body);cursor:pointer}
 .ptsubj{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .ptsubj .field{flex:1;min-width:200px}
+.ptnums{display:flex;flex-direction:column;gap:6px}
+.ptkeep{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;font-size:15px}
+.ptkeep input{width:20px;height:20px;margin:0;flex:none;accent-color:var(--accent)}
 .ptlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
 .ptlist li{border:1px solid var(--line);border-radius:12px;background:var(--bg);overflow:hidden}
 .ptlist li.on{border-color:var(--accent);background:var(--sel)}

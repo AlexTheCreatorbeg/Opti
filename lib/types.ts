@@ -49,6 +49,7 @@ export interface TaskRow {
   page: number | null;
   exercise: string;
   status: TaskStatus;
+  assigned: boolean; // set as homework; false: extra practice, which never counts toward done
   added: number;
 }
 
@@ -93,6 +94,8 @@ export interface FoundExercise {
   image: number;
   figure: boolean;
   saved?: boolean; // already in the Homework database
+  assigned?: boolean; // the student was set it as homework (default false: extra practice)
+  parts?: string[]; // only these sub-parts were set, e.g. ["b"]; none means the whole exercise
 }
 
 // A photo picked in the browser, already shrunk and base64-encoded.

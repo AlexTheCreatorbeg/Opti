@@ -1,5 +1,6 @@
 import { claude, errorCode, hasClaudeKey, MODEL } from "@/lib/claude";
-import { createTask, listTasks, notionFail, uploadImage } from "@/lib/notion";
+import { partsLabel } from "@/lib/homeworkPick";
+import { createTask, listTasks, notionFail, setTaskAssigned, uploadImage } from "@/lib/notion";
 import { homeworkPhotoPrompt } from "@/lib/prompts";
 import { allSubjects, subjectFor } from "@/lib/subjectStore";
 import { SUBJECTS, findSubject, subjectMode, type Subject } from "@/lib/subjects";
@@ -42,8 +43,10 @@ const key = (page: number | null, ex: string) => `${page ?? "?"}|${ex.trim().toL
 //   {mode: "scan", subject?, images}  Claude reads the exercises off the photos and
 //     returns them as options, each marked if it's already in Notion. With no subject
 //     (or "auto") Claude also decides which subject the photos belong to.
-//   {mode: "save", subject, images, exercises}  the ones the student picked become
-//     Homework rows in Notion (photos attached to those that need a figure).
+//   {mode: "save", subject, images, exercises}  the exercises become Homework rows in
+//     Notion (photos attached to those that need a figure): the ones marked assigned as
+//     homework, the rest as extra practice. One saved before as extra practice and now
+//     assigned is moved to homework.
 //   Both steps also work with pasted homework text ("text") instead of, or as well as, photos.
 //   {mode: "subject", images, text}  only works out which school subject the material is.
 export async function POST(req: Request) {
@@ -96,11 +99,12 @@ async function scan(req: Request, subject: string | undefined, page: string | un
   try {
     const code = s.code;
     const mine = (await listTasks()).filter((t) => t.subject === code);
-    const have = new Set(mine.map((t) => key(t.page, t.exercise)));
+    const have = new Map(mine.map((t) => [key(t.page, t.exercise), t]));
     // No page number on the photo: the same exercise number already saved counts as saved.
-    const exNo = new Set(mine.map((t) => key(null, t.exercise).slice(2)));
-    const saved = (e: FoundExercise) => have.has(key(e.page, e.exercise)) || (e.page == null && exNo.has(key(null, e.exercise).slice(2)));
-    return Response.json({ subject: code, exercises: found.map((e) => ({ ...e, saved: saved(e) })) });
+    const exNo = new Map(mine.map((t) => [key(null, t.exercise).slice(2), t]));
+    const row = (e: FoundExercise) => have.get(key(e.page, e.exercise)) || (e.page == null ? exNo.get(key(null, e.exercise).slice(2)) : undefined);
+    // assigned here says how a saved one is kept now; the student still picks afresh.
+    return Response.json({ subject: code, exercises: found.map((e) => { const r = row(e); return { ...e, saved: !!r, assigned: r?.assigned ?? false }; }) });
   } catch (e) {
     return notionFail(e, "Checking Homework in Notion");
   }
@@ -153,20 +157,33 @@ async function save(subject: string | undefined, images: Img[], list: FoundExerc
     .slice(0, 40);
   if (!s || !picked.length) return Response.json({ code: "bad_request" }, { status: 400 });
   try {
-    const have = new Set((await listTasks()).filter((t) => t.subject === s.code).map((t) => key(t.page, t.exercise)));
+    const mine = (await listTasks()).filter((t) => t.subject === s.code);
+    const have = new Map(mine.map((t) => [key(t.page, t.exercise), t]));
     const created: TaskRow[] = [];
+    const promoted: TaskRow[] = []; // saved before as extra practice, now set as homework
     const skipped: string[] = [];
     for (const e of picked) {
       const page = typeof e.page === "number" ? e.page : null;
       const k = key(page, e.exercise);
-      const label = `${e.exercise.trim()} · ${e.name.trim()}`.slice(0, 200);
-      if (have.has(k)) { skipped.push(label); continue; }
-      have.add(k);
+      const assigned = e.assigned === true;
+      const parts = assigned && Array.isArray(e.parts) ? e.parts.filter((p) => typeof p === "string" && /^[a-zčęėįšųūž]$/.test(p)).slice(0, 12) : [];
+      const label = `${e.exercise.trim()}${parts.length ? " " + partsLabel(parts) : ""} · ${e.name.trim()}`.slice(0, 200);
+      const old = have.get(k);
+      if (old) {
+        if (assigned && !old.assigned) {
+          await setTaskAssigned(old.id, true);
+          promoted.push({ ...old, assigned: true });
+        } else skipped.push(label);
+        continue;
+      }
       const img = images[e.image] || images[0];
       const upload = e.figure && img ? await uploadImage(Buffer.from(img.data, "base64"), "image/jpeg", `${s.code}-p${page ?? "x"}-${e.exercise.trim()}.jpg`) : null;
-      created.push(await createTask({ subject: s.code, title: label, page, exercise: e.exercise.trim(), md: e.text.slice(0, 20000), imageUpload: upload }));
+      const md = (parts.length ? `**Homework: only ${parts.length === 1 ? "part" : "parts"} ${partsLabel(parts)}**\n\n` : "") + e.text.slice(0, 20000);
+      const row = await createTask({ subject: s.code, title: label, page, exercise: e.exercise.trim(), md, assigned, imageUpload: upload });
+      have.set(k, row);
+      created.push(row);
     }
-    return Response.json({ subject: s.code, created, skipped });
+    return Response.json({ subject: s.code, created, promoted, skipped });
   } catch (e) {
     return notionFail(e, "Saving the exercises to Notion");
   }
