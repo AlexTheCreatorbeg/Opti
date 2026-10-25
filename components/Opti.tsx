@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CLAUDE_COPY, UiError, claudeErr, getJson, readStream } from "@/lib/client";
 import { photoError, readPhoto } from "@/lib/photos";
 import { READING_TOPICS, cardsPrompt, conspectPrompt, exploreCardsPrompt, exploreConspectPrompt, extractTheory, learnPartPrompt, learnPrompt, materialLine, photoLine, solveMapPrompt, solvePartPrompt, readingPrompt, solvePrompt, vocabPrompt, type MaterialKind } from "@/lib/prompts";
-import { cleanMap, mapToMd, type SolveMap as SolveMapData } from "@/lib/solveMap";
+import { cleanMap, cleanSlots, mapsToMd, type MapSlot } from "@/lib/solveMap";
 import { loadCache } from "@/lib/cardSync";
 import { KEYS, lsGet, lsSet, newId } from "@/lib/storage";
 import { loadDefaultLayout, loadSpeed, sameLayout, saveDefaultLayout, saveSpeed, type Layout, type Speed } from "@/lib/layout";
@@ -96,11 +96,21 @@ interface Result {
   err: string;
   tnote: string;
   status: string;
-  map?: SolveMapData | null; // maths Solve: the Solve Map, null while it's written; unset for other answers
+  maps?: MapSlot[]; // maths Solve: a Solve Map per exercise; unset for other answers
 }
 
 // Maths homework is solved as a Solve Map instead of the four blocks.
 const usesMap = (s: Subject) => s.kind === "calc" && subjectMode(s) === "school";
+
+// The line under a finished Solve Map, before it is opened.
+function mapNote(maps: MapSlot[], busy: boolean) {
+  const done = maps.filter((x) => x.map);
+  if (busy) return maps.length > 1 ? `Building ${maps.length} solve maps (${done.length} ready)…` : "Building the solve map…";
+  if (!done.length) return "No map this time.";
+  if (done.length > 1) return `Your ${done.length} solve maps are ready, one per exercise.`;
+  const m = done[0].map!;
+  return `Your solve map is ready: one method in ${m.steps.length} ${m.steps.length === 1 ? "step" : "steps"}${m.cases.length ? `, ${m.cases.length} special ${m.cases.length === 1 ? "case" : "cases"}` : ""}, ${m.parts.length} ${m.parts.length === 1 ? "part" : "parts"}.`;
+}
 
 // A result saved on this device, shown again.
 const fromSaved = (r: SavedResult): Result => ({
@@ -116,7 +126,7 @@ const fromSaved = (r: SavedResult): Result => ({
   err: "",
   tnote: "",
   status: "",
-  ...(r.map ? { map: cleanMap(r.map) } : {}),
+  ...(r.map ? { maps: cleanSlots(r.map, r.task || "") } : {}),
 });
 const hasContent = (r: SavedResult) => !!(r.text || r.cards?.length || r.words?.length);
 
@@ -505,25 +515,41 @@ export default function Opti() {
     lastSolve.current = { subject: s.code, task: o.label, taskId: o.taskId, text };
   }
 
-  // Maths Solve: Claude answers with a Solve Map (JSON), drawn as a graph. The map is
-  // also kept as an ordinary Solve answer in Markdown, for Copy and the Notebook.
-  async function runMap(s: Subject, o: { prompt: string; media: object; title: string; label: string; taskId: string | null }) {
+  // Maths Solve: Claude answers with a Solve Map (JSON), drawn as a graph: one map per
+  // exercise, written side by side. The maps are also kept as an ordinary Solve answer in
+  // Markdown, for Copy and the Notebook.
+  async function runMap(s: Subject, o: { jobs: { task: string; prompt: string; media: object }[]; title: string; label: string; taskId: string | null }) {
     setWsOpen(true);
-    patch({ map: null, view: "answer", status: "Claude is solving the exercise and building the map… this can take a minute or two." });
+    const many = o.jobs.length > 1;
+    let slots: MapSlot[] = o.jobs.map((j) => ({ task: j.task, map: null }));
+    patch({ maps: slots, view: "answer", status: many ? `Claude is building ${o.jobs.length} solve maps, one per exercise… this can take a minute or two.` : "Claude is solving the exercise and building the map… this can take a minute or two." });
     const ctl = new AbortController();
     ctlRef.current = ctl;
     const effort = speed === "fastest" ? "low" : speed === "thorough" ? "high" : "medium";
-    const r = await fetch("/api/claude/json", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "solvemap", prompt: o.prompt, ...o.media, effort }), signal: ctl.signal });
-    if (r.status === 401) location.replace("/login");
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) return patch({ err: claudeErr(j.code) });
-    if (j.data?.error) return patch({ err: String(j.data.error) });
-    const map = cleanMap(j.data);
-    if (!map) return patch({ err: "Claude couldn't build a map from this. Try a clearer photo, or name the exercise in the box." });
-    const text = mapToMd(map);
-    const title = o.title + " · " + map.title;
-    patch({ map, text, title });
-    saveResult({ subject: s.code, act: "solve", task: o.label, title, text, cards: null, map });
+    const set = (i: number, x: Partial<MapSlot>) => {
+      slots = slots.map((v, k) => (k === i ? { ...v, ...x } : v));
+      patch({ maps: slots });
+    };
+    await Promise.all(o.jobs.map(async (job, i) => {
+      try {
+        const r = await fetch("/api/claude/json", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "solvemap", prompt: job.prompt, ...job.media, effort }), signal: ctl.signal });
+        if (r.status === 401) location.replace("/login");
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) return set(i, { err: claudeErr(j.code) });
+        if (j.data?.error) return set(i, { err: String(j.data.error) });
+        const map = cleanMap(j.data);
+        set(i, map ? { map } : { err: "Claude couldn't build a map from this. Try a clearer photo, or name the exercise in the box." });
+      } catch (e) {
+        if ((e as Error).name === "AbortError") throw e;
+        set(i, { err: "Something went wrong with this map. Try again." });
+      }
+    }));
+    const done = slots.filter((x) => x.map);
+    if (!done.length) return patch({ err: slots.find((x) => x.err)?.err || "No map this time." });
+    const text = mapsToMd(slots);
+    const title = many ? o.title : o.title + " · " + done[0].map!.title;
+    patch({ text, title });
+    saveResult({ subject: s.code, act: "solve", task: o.label, title, text, cards: null, map: done });
     lastSolve.current = { subject: s.code, task: o.label, taskId: o.taskId, text };
   }
 
@@ -636,17 +662,19 @@ export default function Opti() {
       }
       let content = "";
       let figures: string[] = [];
+      let blocks: { id: string; title: string; md: string }[] = [];
       if (task) {
         patch({ status: `Reading ${chosen.length > 1 ? chosen.length + " " + s.code + " tasks" : s.code} from Notion…` });
         const at = list.indexOf(task);
         const ids = act === "solve" || chosen.length > 1 ? chosen.map((t) => t.id) : list.slice(Math.max(0, at - 4), at + 1).map((t) => t.id);
         const j = await getJson("/api/pages?ids=" + ids.join(","));
         const pages = j.pages as { id: string; md: string; images: number }[];
-        content = ids.map((id) => {
+        blocks = ids.map((id) => {
           const t = list.find((x) => x.id === id)!;
           const md = pages.find((p) => p.id === id)?.md || "";
-          return `## ${t.title}${t.page != null ? ` (${t.page} psl.)` : ""}\n${md}`;
-        }).join("\n\n");
+          return { id, title: t.title, md: `## ${t.title}${t.page != null ? ` (${t.page} psl.)` : ""}\n${md}` };
+        });
+        content = blocks.map((b) => b.md).join("\n\n");
         if (!pics.length) figures = chosen.filter((t) => pages.find((p) => p.id === t.id)?.images).map((t) => t.id);
       }
       const label = chosen.length > 1 ? `${chosen.length} tasks: ${chosen.map((t) => t.title).join(", ")}`.slice(0, 200) : task?.title || n || (mat ? mat.text.split("\n")[0].slice(0, 80) || MATERIAL_LABEL[mat.kind] : "Task from photo");
@@ -656,7 +684,15 @@ export default function Opti() {
       const extra = mat ? materialLine(mat.kind, mat.text, pics.length) : photoLine(pics.length ? (task ? "extra" : "attached") : figures.length ? "figures" : null);
       const media = { images: pics.map((p) => ({ data: p.data, mediaType: p.mediaType })), pagePhotos: figures };
       if (act === "solve" && usesMap(s)) {
-        await runMap(s, { prompt: solveMapPrompt(s, content, n, chosen.length) + extra, media, title, label, taskId: task?.id || null });
+        // A map per exercise, each sent only its own page and figures.
+        const jobs = chosen.length > 1
+          ? chosen.map((t) => {
+              const b = blocks.find((x) => x.id === t.id)!;
+              const own = figures.filter((id) => id === t.id);
+              return { task: t.title, prompt: solveMapPrompt(s, b.md, n, true) + photoLine(pics.length ? "extra" : own.length ? "figures" : null), media: { ...media, pagePhotos: own } };
+            })
+          : [{ task: label, prompt: solveMapPrompt(s, content, n, !!task && !pics.length) + extra, media }];
+        await runMap(s, { jobs, title, label, taskId: task?.id || null });
       } else if (act === "solve") {
         // The exercise is already in Notion: shown at once, no need to ask Claude for it.
         const known = task && !pics.length ? PART_HEAD.exercise + "\n" + content.replace(/^## /gm, "### ") : "";
@@ -1371,9 +1407,9 @@ export default function Opti() {
               {res.status && <div className="status"><span className="spin" aria-hidden="true" /><span>{res.status}</span></div>}
               {res.err && <div className="msg bad" role="alert">{res.err}</div>}
               {res.tnote && <div className="msg warn" role="status">{res.tnote}</div>}
-              {res.act === "solve" && res.map !== undefined ? (
+              {res.act === "solve" && res.maps !== undefined ? (
                 <div className="wsopen">
-                  <p className="note">{busy ? "Building the solve map…" : res.map ? `Your solve map is ready: one method in ${res.map.steps.length} ${res.map.steps.length === 1 ? "step" : "steps"}${res.map.cases.length ? `, ${res.map.cases.length} special ${res.map.cases.length === 1 ? "case" : "cases"}` : ""}, ${res.map.parts.length} ${res.map.parts.length === 1 ? "part" : "parts"}.` : "No map this time."}</p>
+                  <p className="note">{mapNote(res.maps, busy)}</p>
                   <button className="btn" type="button" onClick={() => setWsOpen(true)}>Open map</button>
                 </div>
               ) : res.act === "solve" && (res.view === "answer" || busy) ? (
@@ -1443,12 +1479,12 @@ export default function Opti() {
           }}
         />
       )}
-      {wsOpen && res && res.act === "solve" && res.map !== undefined && inMode(res.subject) && (
+      {wsOpen && res && res.act === "solve" && res.maps !== undefined && inMode(res.subject) && (
         <SolveMap
           key={runNo}
           title={res.title}
           task={res.task}
-          map={res.map}
+          maps={res.maps}
           streaming={busy}
           status={res.status}
           err={res.err}
@@ -1466,7 +1502,7 @@ export default function Opti() {
           } : null}
         />
       )}
-      {wsOpen && res && res.act === "solve" && res.map === undefined && inMode(res.subject) && (() => {
+      {wsOpen && res && res.act === "solve" && res.maps === undefined && inMode(res.subject) && (() => {
         const rs = byCode(res.subject);
         const parts = splitSolve(res.text) || { exercise: res.text, formulas: "", practice: "", solution: "" };
         // Thorough writes one answer: the part being written is the last one started.

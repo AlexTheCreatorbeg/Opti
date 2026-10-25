@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { SolveMap as MapData } from "@/lib/solveMap";
+import type { MapSlot, SolveMap as MapData } from "@/lib/solveMap";
 import Prose from "./Prose";
 
 type Kind = "method" | "step" | "case" | "part";
@@ -74,31 +74,15 @@ function tick(nodes: Node[], links: Link[], byKey: Map<string, Node>, alpha: num
   }
 }
 
-// Maths Solve opens here: the exercise as a graph of bubbles, like Obsidian's graph
-// view. Drag a bubble and the others follow, drag the background to move around,
-// scroll or pinch to zoom. Clicking a bubble opens it in the side panel.
-export default function SolveMap(props: {
-  title: string;
-  task: string;
-  map: MapData | null; // null while Claude writes it
-  streaming: boolean;
-  status: string;
-  err: string;
-  tnote: string;
-  onPin: (md: string) => void;
-  onCopy: () => void;
-  copyLbl: string;
-  onStop: () => void;
-  onClose: () => void;
-  timer?: { time: string; running: boolean; onToggle: () => void; onFinish: (done: boolean) => void } | null;
-}) {
-  const { map, streaming, onClose } = props;
+// One exercise's map: the graph and the side panel. Drag a bubble and the others
+// follow, drag the background to move around, scroll or pinch to zoom. Clicking a
+// bubble opens it in the side panel.
+function MapView({ map, active }: { map: MapData; active: boolean }) {
   const [sel, setSel] = useState("m");
   const [hover, setHover] = useState<string | null>(null);
   const [shown, setShown] = useState<Record<string, number>>({}); // per part: 1 = key numbers shown, 2 = answer too
   const [, setFrame] = useState(0);
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const boxRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
   const fitted = useRef(false);
@@ -108,19 +92,11 @@ export default function SolveMap(props: {
   const raf = useRef(0);
 
   const graph = useMemo(() => {
-    if (!map) return null;
     const g = build(map);
     const byKey = new Map(g.nodes.map((n) => [n.key, n]));
     for (let i = 0; i < 400; i++) tick(g.nodes, g.links, byKey, 1 - i / 440);
     return { ...g, byKey };
   }, [map]);
-
-  useEffect(() => {
-    boxRef.current?.querySelector<HTMLElement>(".wsclose")?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   const redraw = useCallback(() => setFrame((f) => f + 1), []);
 
@@ -256,12 +232,6 @@ export default function SolveMap(props: {
   const lit = new Set([focus, ...(near.get(focus) || [])]);
   const dim = (k: string) => !!hover && !lit.has(k);
 
-  if (!map || !graph) return shell(
-    <div className="smwait">
-      {streaming ? <><span className="spin" aria-hidden="true" /><p className="note">Claude is finding the method and building the map…</p></> : <p className="note">No map this time.</p>}
-    </div>,
-  );
-
   const v = view;
   const labelsOn = v.k > 0.65;
   const chip = (key: string, label: string) => <button key={key} type="button" className="fchip" onClick={() => setSel(key)}>{label}</button>;
@@ -344,8 +314,8 @@ export default function SolveMap(props: {
     );
   }
 
-  return shell(
-    <div className="smap">
+  return (
+    <div className="smap" hidden={!active}>
       <div className="smgraph">
         <svg ref={svgRef} className="smsvg" onPointerDown={(e) => down(e)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} role="group" aria-label="Solve map graph">
           {size.w > 0 && <g transform={`translate(${v.x},${v.y}) scale(${v.k})`}>
@@ -393,43 +363,92 @@ export default function SolveMap(props: {
         </div>
       </div>
       <aside className="smside" aria-live="polite">{side()}</aside>
-    </div>,
+    </div>
+  );
+}
+
+// Maths Solve opens here: a Solve Map per exercise, like Obsidian's graph view. With
+// several exercises, tabs switch between their maps; each fills in when Claude is done.
+export default function SolveMap(props: {
+  title: string;
+  task: string;
+  maps: MapSlot[];
+  streaming: boolean;
+  status: string;
+  err: string;
+  tnote: string;
+  onPin: (md: string) => void;
+  onCopy: () => void;
+  copyLbl: string;
+  onStop: () => void;
+  onClose: () => void;
+  timer?: { time: string; running: boolean; onToggle: () => void; onFinish: (done: boolean) => void } | null;
+}) {
+  const { maps, streaming, onClose } = props;
+  const [at, setAt] = useState(0);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const cur = maps[at] || maps[0];
+  const map = cur?.map || null;
+
+  useEffect(() => {
+    boxRef.current?.querySelector<HTMLElement>(".wsclose")?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const wait = (x: MapSlot | undefined) => (
+    <div className="smwait">
+      {x?.err && maps.length > 1 ? <div className="msg bad" role="alert">{x.err}</div>
+        : streaming ? <><span className="spin" aria-hidden="true" /><p className="note">Claude is finding the method and building the map…</p></>
+        : <p className="note">No map this time.</p>}
+    </div>
   );
 
-  function shell(body: React.ReactNode) {
-    return (
-      <div className="overlay wsover" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-        <div className="sheet ws" role="dialog" aria-modal="true" aria-labelledby="smTitle" ref={boxRef}>
-          <div className="wshead">
-            <div className="wstitle">
-              <h1 id="smTitle">{props.title}</h1>
-              {props.task && <p className="note">{props.task}</p>}
-            </div>
-            {props.timer && (
-              <div className={"wsclock" + (props.timer.running ? " run" : "")} role="group" aria-label="Homework timer">
-                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="13.5" r="7.5" /><path d="M12 9.5v4l2.5 2M10 3h4M12 3v3" /></svg>
-                <span className="time" aria-live="off">{props.timer.time}</span>
-                <button className={"btn sm" + (props.timer.running ? " ghost" : "")} type="button" onClick={props.timer.onToggle}>{props.timer.running ? "Stop" : "Start"}</button>
-                <button className="btn ghost sm" type="button" onClick={() => props.timer!.onFinish(true)}>Finished</button>
-                <button className="linkbtn" type="button" onClick={() => props.timer!.onFinish(false)}>Didn&apos;t finish</button>
-              </div>
-            )}
-            <div className="actions">
-              {map && <button className="btn ghost sm" type="button" onClick={() => props.onPin(map.parts.map((p) => p.label).join("\n\n"))} title="Pin the exercise to the screen">Pin exercise</button>}
-              {streaming ? <button className="btn ghost sm" type="button" onClick={props.onStop}>Stop</button> : map && <button className="btn ghost sm" type="button" onClick={props.onCopy}>{props.copyLbl}</button>}
-              <button type="button" className="x wsclose" aria-label="Close" onClick={onClose}>×</button>
-            </div>
+  return (
+    <div className="overlay wsover" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="sheet ws" role="dialog" aria-modal="true" aria-labelledby="smTitle" ref={boxRef}>
+        <div className="wshead">
+          <div className="wstitle">
+            <h1 id="smTitle">{props.title}</h1>
+            {props.task && <p className="note">{props.task}</p>}
           </div>
-          {(props.status || props.err || props.tnote) && (
-            <div className="wsmsgs">
-              {props.status && <div className="status"><span className="spin" aria-hidden="true" /><span>{props.status}</span></div>}
-              {props.err && <div className="msg bad" role="alert">{props.err}</div>}
-              {props.tnote && <div className="msg warn" role="status">{props.tnote}</div>}
+          {props.timer && (
+            <div className={"wsclock" + (props.timer.running ? " run" : "")} role="group" aria-label="Homework timer">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="13.5" r="7.5" /><path d="M12 9.5v4l2.5 2M10 3h4M12 3v3" /></svg>
+              <span className="time" aria-live="off">{props.timer.time}</span>
+              <button className={"btn sm" + (props.timer.running ? " ghost" : "")} type="button" onClick={props.timer.onToggle}>{props.timer.running ? "Stop" : "Start"}</button>
+              <button className="btn ghost sm" type="button" onClick={() => props.timer!.onFinish(true)}>Finished</button>
+              <button className="linkbtn" type="button" onClick={() => props.timer!.onFinish(false)}>Didn&apos;t finish</button>
             </div>
           )}
-          {body}
+          <div className="actions">
+            {map && <button className="btn ghost sm" type="button" onClick={() => props.onPin(map.parts.map((p) => p.label).join("\n\n"))} title="Pin the exercise to the screen">Pin exercise</button>}
+            {streaming ? <button className="btn ghost sm" type="button" onClick={props.onStop}>Stop</button> : map && <button className="btn ghost sm" type="button" onClick={props.onCopy}>{props.copyLbl}</button>}
+            <button type="button" className="x wsclose" aria-label="Close" onClick={onClose}>×</button>
+          </div>
         </div>
+        {(props.status || props.err || props.tnote) && (
+          <div className="wsmsgs">
+            {props.status && <div className="status"><span className="spin" aria-hidden="true" /><span>{props.status}</span></div>}
+            {props.err && <div className="msg bad" role="alert">{props.err}</div>}
+            {props.tnote && <div className="msg warn" role="status">{props.tnote}</div>}
+          </div>
+        )}
+        {maps.length > 1 && (
+          <div className="smtabs" role="tablist" aria-label="Exercises">
+            {maps.map((x, i) => (
+              <button key={i} type="button" role="tab" aria-selected={i === at} className={"smtab" + (i === at ? " on" : "")} onClick={() => setAt(i)}>
+                {!x.map && !x.err && streaming && <span className="spin" aria-hidden="true" />}
+                {x.err && <span className="bad" aria-label="failed">!</span>}
+                <span className="lab">{x.task}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {maps.map((x, i) => (x.map ? <MapView key={i} map={x.map} active={i === at} /> : null))}
+        {!map && wait(cur)}
       </div>
-    );
-  }
+    </div>
+  );
 }

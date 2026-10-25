@@ -1,4 +1,4 @@
-import type { SolveMap } from "./solveMap";
+import type { MapSlot, SolveMap } from "./solveMap";
 import type { Act, SubjectCode } from "./subjects";
 
 export interface Session {
@@ -124,7 +124,7 @@ export interface SavedResult {
   text: string | null;
   cards: Card[] | null;
   words?: VocabWord[] | null;
-  map?: SolveMap | null; // maths Solve: the Solve Map (text holds it as Markdown too)
+  map?: MapSlot[] | SolveMap | null; // maths Solve: a Solve Map per exercise (text holds them as Markdown too); one SolveMap in older saves
   at: number;
 }
 
