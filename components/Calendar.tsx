@@ -35,6 +35,7 @@ interface Props {
   onTests: (f: (cur: TestRow[]) => TestRow[]) => void;
   onEvents: (f: (cur: EventRow[]) => EventRow[]) => void;
   onOpenTest: (id: string) => void;
+  onTimetable: () => void; // shows the weekly timetable, where it can be changed
 }
 
 export default function Calendar(p: Props) {
@@ -86,11 +87,12 @@ export default function Calendar(p: Props) {
           <b aria-live="polite">{monthName(view.y, view.m)}</b>
           <button className="btn ghost sm" type="button" aria-label="Next month" onClick={() => move(1)}>›</button>
           <button className="btn ghost sm" type="button" onClick={goToday}>Today</button>
+          <button className="btn ghost sm" type="button" onClick={p.onTimetable}>Timetable</button>
         </div>
       </div>
 
       {p.err && <div className="msg bad" role="alert">{p.err}</div>}
-      {!p.tt?.length && <p className="note">Add your timetable below and every school day shows its lessons.</p>}
+      {!p.tt?.length && <p className="note">Add your timetable with the Timetable button and every school day shows its lessons.</p>}
 
       <div className="calgrid" role="grid" aria-label={monthName(view.y, view.m)} onKeyDown={onGridKey}>
         {WEEKDAYS.map((w) => <span key={w} className="calwd" role="columnheader">{w}</span>)}

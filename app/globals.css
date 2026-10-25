@@ -839,3 +839,17 @@ kbd{font:600 11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid
   .callessons{justify-content:center}
   .callessons i{font-size:0;width:5px;height:5px;padding:0;border-radius:50%}
 }
+/* Timetable editor */
+.ttedday{display:flex;flex-direction:column;gap:6px;padding-top:12px;border-top:1px solid var(--line)}
+.ttedrow{display:grid;grid-template-columns:24px 84px 84px minmax(0,1fr) 90px auto;gap:6px;align-items:center}
+.ttedrow .n{font:13px var(--mono);color:var(--muted);text-align:center}
+.ttedrow .field{min-height:38px;padding:0 8px;font-size:14px}
+.ttedbtns{display:flex;gap:0}
+.ttedbtns .linkbtn{text-decoration:none;font-size:15px;padding:0 6px}
+.ttedbtns .linkbtn:disabled{opacity:.3;cursor:default}
+@media (max-width:640px){
+  .ttedrow{grid-template-columns:20px 1fr 1fr 64px;grid-auto-rows:auto}
+  .ttedrow .subj{grid-column:2/4;grid-row:2}
+  .ttedrow .ttedbtns{grid-column:4;grid-row:2;justify-content:flex-end}
+  .ttedrow .field:nth-of-type(4){grid-column:4;grid-row:1}
+}

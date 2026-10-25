@@ -173,6 +173,7 @@ export default function Opti() {
   const [openTest, setOpenTest] = useState<string | null>(null); // the test open on the Tests tab
   const [events, setEvents] = useState<EventRow[] | null>(null); // school events on the Calendar tab
   const [eventsErr, setEventsErr] = useState("");
+  const [ttOpen, setTtOpen] = useState(false); // the Calendar tab shows the weekly timetable
   const [current, setCurrent] = useState<SubjectCode | null>(init.res?.subject ?? null);
   const [taskSel, setTaskSel] = useState<string[]>([]); // ticked task ids; none = the latest unfinished
   const [note, setNote] = useState("");
@@ -1504,21 +1505,20 @@ export default function Opti() {
       {tab === "cards" && <Flashcards notionOk={!svc || svc.notion} claudeOk={!!svc?.claude} />}
       {tab === "notes" && <Notebook notes={notes && notes.filter((x) => inMode(x.subject))} err={notesErr} kinds={KIND_LABEL} subjects={modeSubjects} onDelete={deleteNote} />}
       {tab === "stats" && <Homework sessions={sessions.filter((x) => inMode(x.subject))} subjects={modeSubjects} mode={mode} goalMin={goalMin} onGoal={setGoalMin} onDelete={(id) => setSessions((c) => c.filter((x) => x.id !== id))} />}
-      {tab === "timetable" && !explore && (
-        <>
-          <Calendar
-            tt={tt}
-            subjects={schoolSubjects}
-            tests={tests}
-            events={events}
-            err={eventsErr}
-            notionOk={!svc || svc.notion}
-            onTests={(f) => setTests((cur) => f(cur || []))}
-            onEvents={(f) => setEvents((cur) => f(cur || []))}
-            onOpenTest={(id) => { setOpenTest(id); setTab("tests"); }}
-          />
-          <Timetable tt={tt} onSave={setTt} embedded />
-        </>
+      {tab === "timetable" && !explore && ttOpen && <Timetable tt={tt} onSave={setTt} onBack={() => setTtOpen(false)} />}
+      {tab === "timetable" && !explore && !ttOpen && (
+        <Calendar
+          tt={tt}
+          subjects={schoolSubjects}
+          tests={tests}
+          events={events}
+          err={eventsErr}
+          notionOk={!svc || svc.notion}
+          onTests={(f) => setTests((cur) => f(cur || []))}
+          onEvents={(f) => setEvents((cur) => f(cur || []))}
+          onOpenTest={(id) => { setOpenTest(id); setTab("tests"); }}
+          onTimetable={() => setTtOpen(true)}
+        />
       )}
       {tab === "settings" && (
         <Settings
