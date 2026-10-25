@@ -48,6 +48,33 @@ const SCHEMAS = {
     required: ["title", "cards"],
     additionalProperties: false,
   },
+  words: {
+    type: "object",
+    properties: {
+      title: { type: "string" },
+      cards: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            word: { type: "string" },
+            pos: { type: "string", enum: ["noun", "verb", "adjective", "adverb", "phrasal verb", "idiom", "phrase", "preposition", "conjunction", "other"] },
+            synonyms: { type: "array", items: { type: "string" } },
+            definition: { type: "string" },
+            sentence: { type: "string" },
+            form: { type: "string" },
+            lt: { type: "string" },
+            example: { type: "string" },
+            tip: { type: "string" },
+          },
+          required: ["word", "pos", "synonyms", "definition", "sentence", "form", "lt", "example", "tip"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["title", "cards"],
+    additionalProperties: false,
+  },
   vocab: {
     type: "object",
     properties: {
@@ -139,7 +166,7 @@ export async function POST(req: Request) {
   if (b.kind === "solvemap" && typeof b.prompt === "string") {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     schema = SOLVE_MAP_SCHEMA;
-  } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "vocab" || b.kind === "topics") && typeof b.prompt === "string") {
+  } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "words" || b.kind === "vocab" || b.kind === "topics") && typeof b.prompt === "string") {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     schema = SCHEMAS[b.kind];
   } else if (b.kind === "timetable" && typeof b.image === "string" && IMAGE_TYPES.includes(b.mediaType as ImageType)) {

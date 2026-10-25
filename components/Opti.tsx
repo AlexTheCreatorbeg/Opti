@@ -23,6 +23,7 @@ import PhotoTasks, { type PhotoPick } from "./PhotoTasks";
 import PinnedExercise, { fitPin, newPin, type Pin } from "./PinnedExercise";
 import Prose from "./Prose";
 import Settings from "./Settings";
+import Revise, { type RevView } from "./Revise";
 import Tests from "./Tests";
 import SolveMap from "./SolveMap";
 import SolveWorkspace from "./SolveWorkspace";
@@ -43,13 +44,12 @@ function exerciseRef(rows: TaskRow[]) {
 }
 
 
-type Tab = "home" | "subjects" | "cards" | "tests" | "notes" | "stats" | "timetable" | "settings";
-// The rail's tabs. Explore has no timetable or tests, and calls its subjects topics.
+type Tab = "home" | "subjects" | "revise" | "notes" | "stats" | "timetable" | "settings";
+// The rail's tabs. Explore has no timetable or tests (Revise is just flashcards there), and calls its subjects topics.
 const tabsFor = (mode: Mode): [Tab, string, string][] => [
   ["home", "tabHome", "Home"],
   ["subjects", "tabSubjects", modeInfo(mode).things],
-  ["cards", "tabCards", "Cards"],
-  ...(mode === "school" ? [["tests", "tabTests", "Tests"] as [Tab, string, string]] : []),
+  ["revise", "tabRevise", "Revise"],
   ["stats", "tabStats", "Progress"],
   ...(mode === "school" ? [["timetable", "tabTimetable", "Timetable"] as [Tab, string, string]] : []),
   ["notes", "tabNotes", "Notebook"],
@@ -65,10 +65,8 @@ const TAB_ICON: Record<Tab, React.ReactNode> = {
   home: <><path d="M3.5 11 12 4l8.5 7" /><path d="M5.5 9.5V20h13V9.5" /><path d="M10 20v-5.5h4V20" /></>,
   // four tiles: one per subject
   subjects: <><rect x="3.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.8" /></>,
-  // two cards, one behind the other: flashcard decks
-  cards: <><rect x="7.5" y="3.5" width="13" height="15" rx="2" /><path d="M16.5 20.5H6A2.5 2.5 0 0 1 3.5 18V7.5" /><path d="M11 9h6M11 12.5h4" /></>,
-  // a clipboard with a tick: tests to get ready for
-  tests: <><path d="M9 4.5H7A1.5 1.5 0 0 0 5.5 6v13A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V6A1.5 1.5 0 0 0 17 4.5h-2" /><rect x="9" y="3" width="6" height="3.5" rx="1" /><path d="m9 13.5 2 2 4-4.5" /></>,
+  // two cards, one behind the other, the front one ticked: tests and their flashcards
+  revise: <><rect x="7.5" y="3.5" width="13" height="15" rx="2" /><path d="M16.5 20.5H6A2.5 2.5 0 0 1 3.5 18V7.5" /><path d="m11 11 2 2 4-4.5" /></>,
   // a rising chart: study time and finished work
   stats: <><path d="M4 20h16" /><path d="M6.5 16.5v-4M11 16.5V9M15.5 16.5v-6M20 16.5V5.5" /></>,
   // a calendar page
@@ -76,7 +74,8 @@ const TAB_ICON: Record<Tab, React.ReactNode> = {
   // a notebook with a spine and lines
   notes: <><path d="M6 3.5h11.5a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H6z" /><path d="M6 3.5v17M4 7.5h4M4 12h4M4 16.5h4M10.5 8h5.5M10.5 11.5h5.5" /></>,
 };
-const HASH: Record<string, Tab> = { "#settings": "settings", "#home": "home", "#subjects": "subjects", "#timetable": "timetable", "#homework": "stats", "#progress": "stats", "#notebook": "notes", "#tests": "tests", "#flashcards": "cards", "#cards": "cards" };
+const HASH: Record<string, Tab> = { "#settings": "settings", "#home": "home", "#subjects": "subjects", "#timetable": "timetable", "#homework": "stats", "#progress": "stats", "#notebook": "notes", "#revise": "revise", "#tests": "revise", "#flashcards": "revise", "#cards": "revise" };
+const HASH_REV: Record<string, RevView> = { "#tests": "tests", "#flashcards": "cards", "#cards": "cards" };
 
 const SETUP_MSG = "Opti needs its keys. Add ANTHROPIC_API_KEY and NOTION_TOKEN to .env.local (see .env.example), then restart the dev server.";
 const MATERIAL_LABEL: Record<MaterialKind, string> = { homework: "Homework from photo", book: "Study book page", text: "Pasted text" };
@@ -146,6 +145,7 @@ function loadInitial() {
   const res: Result | null = restore ? fromSaved(restore) : null;
   return {
     tab: HASH[location.hash] || ("home" as Tab),
+    rev: HASH_REV[location.hash] || ("tests" as RevView),
     mode: (lsGet<string>(KEYS.mode, "school") === "explore" ? "explore" : "school") as Mode,
     sessions: lsGet<Session[]>(KEYS.sessions, []),
     goalMin: lsGet<number | null>(KEYS.goal, null),
@@ -169,7 +169,9 @@ export default function Opti() {
   const [notesErr, setNotesErr] = useState("");
   const [tests, setTests] = useState<TestRow[] | null>(null);
   const [testsErr, setTestsErr] = useState("");
-  const [openTest, setOpenTest] = useState<string | null>(null); // the test open on the Tests tab
+  const [openTest, setOpenTest] = useState<string | null>(null); // the test open on the Revise tab
+  const [revView, setRevView] = useState<RevView>(init.rev); // Tests or Flashcards on the Revise tab
+  const [deckStart, setDeckStart] = useState<{ deck: string; study: boolean } | null>(null); // a deck Flashcards opens on
   const [current, setCurrent] = useState<SubjectCode | null>(init.res?.subject ?? null);
   const [taskSel, setTaskSel] = useState<string[]>([]); // ticked task ids; none = the latest unfinished
   const [note, setNote] = useState("");
@@ -252,9 +254,25 @@ export default function Opti() {
     if (m === mode) return;
     setModeState(m);
     setOffer(null);
-    if ((tab === "timetable" || tab === "tests") && m === "explore") setTab("home");
+    if (tab === "timetable" && m === "explore") setTab("home");
     const keep = current && findSubject(subjects, current) && subjectMode(findSubject(subjects, current)!) === m;
     if (!keep) { setCurrent(null); setTaskSel([]); setPhotos([]); setNote(""); }
+  }
+  // Opens a tab. "tests" and "cards" are the two halves of the Revise tab.
+  function goTab(t: Tab | RevView) {
+    setDeckStart(null);
+    if (t === "tests" || t === "cards") { setRevView(t); setTab("revise"); }
+    else setTab(t);
+  }
+  function openTestTab(id: string) {
+    setOpenTest(id);
+    goTab("tests");
+  }
+  // A test's deck, studied in Flashcards.
+  function studyDeck(deck: string) {
+    setDeckStart({ deck, study: true });
+    setRevView("cards");
+    setTab("revise");
   }
   const movePin = useCallback((p: Pin, save: boolean) => { setPin(p); if (save) lsSet(KEYS.pinned, p); }, []);
   const unpin = useCallback(() => { setPin(null); lsSet(KEYS.pinned, null); }, []);
@@ -854,20 +872,20 @@ export default function Opti() {
     }
   }
 
-  // A finished solution is saved quietly, linked to its task, so the Tests tab can use it.
+  // A finished solution is saved quietly, linked to its task, so tests on the Revise tab can use it.
   function keepSolution(note: { subject: SubjectCode; kind: "solution"; title: string; taskId: string | null; md: string }) {
     getJson("/api/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(note) })
       .then((j) => setNotes((cur) => [j.note as NoteRow, ...(cur || [])]))
       .catch(() => {});
   }
 
-  // Tests tab: studying for a test times it like any task.
+  // Revise tab: studying for a test times it like any task.
   function studyFor(t: TestRow) {
     const s = byCode(t.subject);
     if (!s) return "This test's subject is gone.";
     return startTimer(s, "review", t.name, t.taskIds, t.id) || "";
   }
-  // Tests tab: the unfinished tasks of a test, ticked on the Subjects tab, ready for Solve.
+  // Revise tab: the unfinished tasks of a test, ticked on the Subjects tab, ready for Solve.
   function openTasks(code: SubjectCode, ids: string[]) {
     setTab("subjects");
     if (code !== current) { setPhotos([]); setPhotoErr(""); }
@@ -1000,7 +1018,7 @@ export default function Opti() {
     e.preventDefault();
     const i = TABS.findIndex(([k]) => k === tab);
     const j = (i + step + TABS.length) % TABS.length;
-    setTab(TABS[j][0]);
+    goTab(TABS[j][0]);
     tabsRef.current?.querySelectorAll<HTMLButtonElement>(".railtab")[j]?.focus();
   }
 
@@ -1018,7 +1036,7 @@ export default function Opti() {
       <nav className="siderail" aria-label="Opti">
         <div className="railtabs" role="tablist" aria-label="Dashboard" aria-orientation="vertical" ref={tabsRef} onKeyDown={onTabsKey}>
           {TABS.map(([k, id, label]) => (
-            <button key={k} className="railtab" role="tab" id={id} aria-selected={tab === k} tabIndex={tab === k ? 0 : -1} type="button" onClick={() => setTab(k)}>
+            <button key={k} className="railtab" role="tab" id={id} aria-selected={tab === k} tabIndex={tab === k ? 0 : -1} type="button" onClick={() => goTab(k)}>
               <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{TAB_ICON[k]}</svg>
               <span>{label}</span>
             </button>
@@ -1118,7 +1136,7 @@ export default function Opti() {
           active={active}
           last={lastRes && (lastRes.text || lastRes.cards.length) ? { title: lastRes.title + (lastRes.task ? " · " + lastRes.task : ""), subject: lastRes.subject } : savedRef.current && inMode(savedRef.current.subject) ? { title: savedRef.current.title + (savedRef.current.task ? " · " + savedRef.current.task : ""), subject: savedRef.current.subject } : null}
           busy={busy}
-          onTab={setTab}
+          onTab={goTab}
           onOpen={(c) => openSubject(c)}
           onStart={(c, id) => startFromHome(c, [id])}
           onLearn={(c, ask, act) => startFromHome(c, [], act, ask)}
@@ -1127,7 +1145,7 @@ export default function Opti() {
           onAddHomework={openAdd}
           onShowLast={showLast}
           tests={explore ? [] : (tests || []).filter((t) => inMode(t.subject))}
-          onOpenTest={(id) => { setOpenTest(id); setTab("tests"); }}
+          onOpenTest={openTestTab}
         />
       )}
 
@@ -1169,7 +1187,7 @@ export default function Opti() {
               {!explore && (() => {
                 const t = (tests || []).filter((x) => x.subject === cur.code && isUpcoming(x))[0];
                 return t && (
-                  <button type="button" className="resume" onClick={() => { setOpenTest(t.id); setTab("tests"); }}>
+                  <button type="button" className="resume" onClick={() => openTestTab(t.id)}>
                     <span className="swatch" style={{ background: cur.color }} />
                     <span className="txt"><small>Test coming up · {whenText(daysUntilOf(t))}</small><b>{t.name}</b></span>
                     <span className="go" aria-hidden="true">→</span>
@@ -1467,26 +1485,44 @@ export default function Opti() {
       {toDeck && res && res.cards.length > 0 && <SaveToDeck cards={res.cards} deck={res.subject + "::" + (res.title.split(" · ").slice(2).join(" · ") || res.task || "Cards").replace(/::/g, " ").slice(0, 80)} onClose={() => setToDeck(false)} />}
       {pin && <PinnedExercise pin={pin} onChange={movePin} onClose={unpin} />}
 
-      {tab === "tests" && !explore && (
-        <Tests
-          subjects={schoolSubjects}
-          tasks={tasks}
-          notes={notes}
-          tests={tests}
-          err={testsErr}
-          sessions={sessions}
-          claudeOk={!!svc?.claude}
-          notionOk={!svc || svc.notion}
-          openId={openTest}
-          activeTestId={active?.testId || null}
-          onOpen={setOpenTest}
-          onTests={(f) => setTests((cur) => f(cur || []))}
-          onNotes={(f) => setNotes((cur) => f(cur || []))}
-          onTasks={openTasks}
-          onStudy={studyFor}
+      {tab === "revise" && (
+        <Revise
+          view={revView}
+          onView={(v) => { setDeckStart(null); setRevView(v); }}
+          withTests={!explore}
+          upcoming={(tests || []).filter((t) => inMode(t.subject) && isUpcoming(t)).length}
+          tests={
+            <Tests
+              subjects={schoolSubjects}
+              tasks={tasks}
+              notes={notes}
+              tests={tests}
+              err={testsErr}
+              sessions={sessions}
+              claudeOk={!!svc?.claude}
+              notionOk={!svc || svc.notion}
+              openId={openTest}
+              activeTestId={active?.testId || null}
+              onOpen={setOpenTest}
+              onTests={(f) => setTests((cur) => f(cur || []))}
+              onNotes={(f) => setNotes((cur) => f(cur || []))}
+              onTasks={openTasks}
+              onStudy={studyFor}
+              onStudyDeck={studyDeck}
+            />
+          }
+          cards={
+            <Flashcards
+              key={deckStart?.deck || ""}
+              notionOk={!svc || svc.notion}
+              claudeOk={!!svc?.claude}
+              tests={explore ? [] : (tests || []).filter((t) => inMode(t.subject))}
+              start={deckStart}
+              onOpenTest={openTestTab}
+            />
+          }
         />
       )}
-      {tab === "cards" && <Flashcards notionOk={!svc || svc.notion} claudeOk={!!svc?.claude} />}
       {tab === "notes" && <Notebook notes={notes && notes.filter((x) => inMode(x.subject))} err={notesErr} kinds={KIND_LABEL} subjects={modeSubjects} onDelete={deleteNote} />}
       {tab === "stats" && <Homework sessions={sessions.filter((x) => inMode(x.subject))} subjects={modeSubjects} mode={mode} goalMin={goalMin} onGoal={setGoalMin} onDelete={(id) => setSessions((c) => c.filter((x) => x.id !== id))} />}
       {tab === "timetable" && !explore && <Timetable tt={tt} onSave={setTt} />}

@@ -4,7 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getJson } from "@/lib/client";
 import { addCards, applyPending, flush, limitsFor, loadBuried, loadCache, loadDecks, loadLog, loadPending, queue, reviewsToday, saveBuried, saveCache, saveDecks, saveLog, todayLog, type DeckStore, type LogEntry } from "@/lib/cardSync";
 import { DEFAULT_LIMITS, SEP, answer, cleanDeck, deckCounts, deckTree, inDeck, ivlLabel, leaf, nextDay, resetSched, type CardFields, type FlashCard, type Rating, type Sched } from "@/lib/srs";
+import { daysUntil, deckTest, isUpcoming, testDeck, whenText } from "@/lib/tests";
 import { dur } from "@/lib/time";
+import type { TestRow } from "@/lib/types";
 import CardBrowse from "./CardBrowse";
 import { CardEditor, ImportSheet, MakeSheet } from "./CardSheets";
 import CardStudy from "./CardStudy";
@@ -23,7 +25,15 @@ function merge(server: FlashCard[], cache: FlashCard[] | null) {
   return applyPending(server.concat(fresh), loadPending());
 }
 
-export default function Flashcards({ notionOk, claudeOk }: { notionOk: boolean; claudeOk: boolean }) {
+interface Props {
+  notionOk: boolean;
+  claudeOk: boolean;
+  tests: TestRow[]; // School tests in this mode (none in Explore), each with its own deck
+  start: { deck: string; study: boolean } | null; // a deck to open straight away, e.g. from a test
+  onOpenTest: (id: string) => void;
+}
+
+export default function Flashcards({ notionOk, claudeOk, tests, start, onOpenTest }: Props) {
   const [cards, setCards] = useState<FlashCard[] | null>(() => { const c = loadCache(); return c ? applyPending(c, loadPending()) : null; });
   const [loadErr, setLoadErr] = useState("");
   const [loading, setLoading] = useState(false);
@@ -33,7 +43,7 @@ export default function Flashcards({ notionOk, claudeOk }: { notionOk: boolean; 
   const [log, setLogState] = useState<LogEntry[]>(loadLog);
   const [now, setNow] = useState(() => Date.now());
   const [buried, setBuriedState] = useState(() => loadBuried(Date.now()));
-  const [view, setView] = useState<View>({ k: "decks" });
+  const [view, setView] = useState<View>(() => (start ? { k: start.study ? "study" : "deck", deck: start.deck } : { k: "decks" }));
   const [sheet, setSheet] = useState<Sheet>(null);
   const [undo, setUndo] = useState<Undo[]>([]);
   const [toast, setToast] = useState("");
@@ -139,6 +149,9 @@ export default function Flashcards({ notionOk, claudeOk }: { notionOk: boolean; 
   const fold = (d: string) => setDecks({ ...decks, folded: decks.folded.includes(d) ? decks.folded.filter((x) => x !== d) : decks.folded.concat(d) });
   const openDeck = (d: string) => { setView({ k: "deck", deck: d }); setDecks({ ...decks, last: d }); };
   const today = todayLog(log, now);
+  // Upcoming tests, soonest first, so their decks can be studied before the day.
+  const soon = tests.filter((t) => isUpcoming(t, now)).sort((a, b) => (daysUntil(a, now) ?? 99) - (daysUntil(b, now) ?? 99));
+  const testOf = (d: string) => deckTest(d, tests, now);
   const todayMs = today.reduce((t, e) => t + e.ms, 0);
 
   function renameDeck(from: string, to: string, base = decks) {
@@ -160,7 +173,7 @@ export default function Flashcards({ notionOk, claudeOk }: { notionOk: boolean; 
   const studying = view.k === "study";
 
   return (
-    <section id="paneCards" role="tabpanel" aria-labelledby="tabCards" className="fk">
+    <section id="paneCards" className="fk">
       {!studying && (
         <div className="outhead">
           <div>
@@ -190,6 +203,29 @@ export default function Flashcards({ notionOk, claudeOk }: { notionOk: boolean; 
                 <span>{today.length ? <>Studied <b>{today.length}</b> {today.length === 1 ? "card" : "cards"} in <b>{dur(todayMs)}</b> today ({(todayMs / 1000 / today.length).toFixed(1)}s/card).</> : all.length ? "Nothing studied yet today." : "No cards yet."}</span>
                 {(loading || left > 0) && <span className="note">{loading ? "Syncing with Notion…" : `${left} ${left === 1 ? "change" : "changes"} saving…`}</span>}
               </div>
+              {soon.length > 0 && (
+                <div className="card">
+                  <h2>Tests coming up</h2>
+                  <ul className="dlist">
+                    {soon.map((t) => {
+                      const d = testDeck(t);
+                      const has = all.some((c) => inDeck(c.deck, d));
+                      const n = has ? counts(d) : null;
+                      const days = daysUntil(t, now);
+                      return (
+                        <li key={t.id}>
+                          <span className="txt">
+                            <b>{t.subject} · {t.name}</b>
+                            <small className={days != null && days <= 2 ? "soon" : ""}>{whenText(days)} · {n ? `${n.new + n.learn + n.due} to study in ${d}` : "No cards yet. Make them on the test."}</small>
+                          </span>
+                          {n && n.new + n.learn + n.due > 0 && <button className="btn sm" type="button" onClick={() => { setDecks({ ...decks, last: d }); setView({ k: "study", deck: d }); }}>Study</button>}
+                          <button className="btn ghost sm" type="button" onClick={() => onOpenTest(t.id)}>{n ? "Open test" : "Make cards"}</button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
               <div className="fkdecks" role="table" aria-label="Decks">
                 <div className="fkrow head" role="row">
                   <span role="columnheader">Deck</span>
@@ -208,6 +244,7 @@ export default function Flashcards({ notionOk, claudeOk }: { notionOk: boolean; 
                       <span role="cell" className="name" style={{ paddingLeft: depth * 22 }}>
                         {kids ? <button type="button" className="fold" aria-label={(decks.folded.includes(d) ? "Open " : "Fold ") + leaf(d)} aria-expanded={!decks.folded.includes(d)} onClick={() => fold(d)}>{decks.folded.includes(d) ? "+" : "−"}</button> : <span className="fold" aria-hidden="true" />}
                         <button type="button" className="dname" onClick={() => openDeck(d)}>{leaf(d)}</button>
+                        {(() => { const t = testOf(d); return t && testDeck(t) === d && isUpcoming(t, now) && <span className="pill km fktest">Test {whenText(daysUntil(t, now)).toLowerCase()}</span>; })()}
                       </span>
                       {z(n.new, "new")}{z(n.learn, "learn")}{z(n.due, "due")}
                       <span role="cell"><button type="button" className="gear" aria-label={"Options for " + d} onClick={() => setSheet({ k: "options", deck: d })}>⋯</button></span>
@@ -220,7 +257,7 @@ export default function Flashcards({ notionOk, claudeOk }: { notionOk: boolean; 
                 <button className="btn ghost sm" type="button" disabled={!notionOk} onClick={() => setSheet({ k: "import", deck: decks.last })}>Import</button>
                 <button className="btn ghost sm" type="button" disabled={!notionOk || !claudeOk} onClick={() => setSheet({ k: "make", deck: decks.last })}>Make cards with Claude</button>
               </div>
-              {!all.length && <p className="note">Start with Add cards, import a deck exported from Anki (File, Export, Notes in Plain Text) or a Quizlet list, or let Claude make cards from your notes. Flashcards from the Subjects tab can be saved into a deck too.</p>}
+              {!all.length && <p className="note">Start with Add cards, import a deck exported from Anki (File, Export, Notes in Plain Text) or a Quizlet list, or let Claude make cards from your notes. Flashcards from the Subjects tab can be saved into a deck too{tests.length ? ", and flashcards made on a test go into that test's own deck" : ""}.</p>}
             </>
           )}
         </>
@@ -233,6 +270,7 @@ export default function Flashcards({ notionOk, claudeOk }: { notionOk: boolean; 
         const any = n.new + n.learn + n.due > 0;
         const soon = mine.filter((c) => !c.suspended && c.state !== "new" && c.due >= now).sort((a, b) => a.due - b.due)[0];
         const tomorrow = mine.filter((c) => !c.suspended && c.state !== "new" && c.due < nextDay(now) + 86400000).length;
+        const test = testOf(d);
         return (
           <div className="card fkover">
             <div>
@@ -250,6 +288,12 @@ export default function Flashcards({ notionOk, claudeOk }: { notionOk: boolean; 
               <div className="msg ok" role="status">
                 {mine.length ? <>Congratulations! You have finished this deck for now.{soon ? ` Next card ${soon.due - now < 86400000 ? "in " + ivlLabel(soon.due - now).replace("<", "") : "on " + new Date(soon.due).toLocaleDateString(undefined, { weekday: "long" })}; ${tomorrow} due by tomorrow.` : ""}</> : "This deck is empty. Add some cards."}
               </div>
+            )}
+            {test && (
+              <button type="button" className="resume" onClick={() => onOpenTest(test.id)}>
+                <span className="txt"><small>For a test · {test.status === "Done" ? "done" : whenText(daysUntil(test, now))}</small><b>{test.subject} · {test.name}</b></span>
+                <span className="go" aria-hidden="true">→</span>
+              </button>
             )}
             <p className="note">{mine.length} {mine.length === 1 ? "card" : "cards"} · {mine.filter((c) => c.state === "new").length} new · {mine.filter((c) => c.suspended).length} suspended · limits {limitsFor(decks, d).newPerDay} new and {limitsFor(decks, d).revPerDay} reviews a day</p>
             <div className="actions">
