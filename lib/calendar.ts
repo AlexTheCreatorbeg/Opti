@@ -51,6 +51,28 @@ export function lessonsOn(tt: Day[] | null, events: EventRow[], k: string): Less
   return tt.find((d) => d.day === JSDAY[fromKey(k).getDay()])?.lessons || [];
 }
 
+// A day's lessons laid on numbered periods, so every day of a week lines up:
+// the same subject twice in a row is one block, a missing period is a free one,
+// and periods before the first lesson are empty.
+export type Slot =
+  | { kind: "lesson"; n: number; span: number; lesson: Lesson }
+  | { kind: "free" | "empty"; n: number; span: 1 };
+
+export function slotsOf(lessons: Lesson[]): Slot[] {
+  const by = new Map(lessons.map((l) => [l.n, l]));
+  const first = Math.min(...lessons.map((l) => l.n));
+  const end = Math.max(...lessons.map((l) => l.n));
+  const out: Slot[] = [];
+  for (let n = 1; n <= end; n++) {
+    const l = by.get(n);
+    const prev = out[out.length - 1];
+    if (l && prev?.kind === "lesson" && prev.lesson.subject === l.subject && prev.n + prev.span === n) prev.span++;
+    else if (l) out.push({ kind: "lesson", n, span: 1, lesson: l });
+    else out.push({ kind: n > first && n < end ? "free" : "empty", n, span: 1 });
+  }
+  return out;
+}
+
 // The subject a lesson is, for its colour and code.
 export const lessonSubject = (subjects: Subject[], l: Lesson) => subjects.find((s) => ttMatch(s).test(l.subject)) || null;
 
