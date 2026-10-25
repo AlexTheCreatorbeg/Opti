@@ -546,10 +546,16 @@ body.resizing-rows,body.resizing-rows *{cursor:row-resize!important}
 /* Solve Map: maths Solve as a graph of bubbles, with the picked one in a side panel */
 .smap{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 12px 380px}
 /* The exercise's condition, above the map */
-.smcond{flex:none;max-height:26vh;overflow:auto;display:flex;flex-direction:column;gap:4px;padding:12px 16px;border:1px solid var(--line);border-radius:14px;background:var(--panel2)}
+.smcond{flex:none;max-height:30vh;overflow:auto;display:flex;flex-direction:column;gap:6px;padding:12px 16px;border:1px solid var(--line);border-radius:14px;background:var(--panel2)}
 .smcond .eyebrow{margin:0}
 .smcond .prose{max-width:none;font-size:15px}
 .smcond .prose :is(h1,h2,h3){margin:0 0 4px;font-size:16px}
+.smcondmain{display:flex;flex-direction:column;gap:2px;padding:2px 4px 6px}
+.smcondparts{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px}
+.smcondpart{display:flex;align-items:flex-start;gap:10px;padding:8px 12px;border-radius:10px;background:var(--deep);border:1px solid var(--line);border-left:3px solid var(--accent-2)}
+.smcondpart .badge{flex:none;min-width:28px;height:24px;padding:0 6px;display:grid;place-items:center;border-radius:7px;background:var(--accent-2);color:var(--accent-ink);font:700 13px var(--body)}
+.smcondpart .prose{flex:1;min-width:0}
+.smcondpart .prose p{margin:0}
 /* The graph, drawn like Obsidian's graph view: dots, thin links, labels under the dots */
 .smgraph{position:relative;min-height:0;overflow:hidden;border:1px solid var(--line);border-radius:14px;background:radial-gradient(circle at 50% 45%,rgba(182,32,255,.07),transparent 65%),var(--bg)}
 .smsvg{display:block;width:100%;height:100%;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
@@ -572,11 +578,10 @@ body.resizing-rows,body.resizing-rows *{cursor:row-resize!important}
 @keyframes smpulse{from{transform:scale(.75);opacity:.7}to{transform:scale(1.35);opacity:0}}
 /* Bubble labels: HTML over the graph so MathJax can typeset them */
 .smlabels{position:absolute;inset:0;overflow:hidden;pointer-events:none}
-.smlabels>div{position:absolute;left:0;top:0;transform-origin:0 0}
 .smlabel{position:absolute;transform:translateX(-50%);white-space:nowrap;color:var(--fg);font:500 12px/1.3 var(--body);text-shadow:0 0 3px var(--bg),0 0 3px var(--bg);transition:opacity .15s}
+.smlabel.above{transform:translate(-50%,-100%)}
 .smlabel.method{font-weight:700;font-size:14px}
-.smlabel.dim{opacity:.22}
-.smlabel.off{opacity:0}
+.smlabel.dim{opacity:.5}
 .smlabel mjx-container{margin:0!important}
 .smtools{position:absolute;top:10px;right:10px;display:flex;flex-direction:column;gap:4px}
 .smtool{width:32px;height:32px;display:grid;place-items:center;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--fg);font:600 17px var(--body);cursor:pointer}
@@ -599,6 +604,9 @@ body.resizing-rows,body.resizing-rows *{cursor:row-resize!important}
 .smhint>b,.smans>b{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
 .smsteps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px}
 .smstep{display:block;font-weight:700}
+.smex{margin-top:2px;padding:4px 8px;border-radius:7px;background:rgba(111,211,155,.08);color:var(--muted);font-size:14px}
+.smex span{color:var(--ok);font-weight:600}
+.smeasy{border-color:var(--ok)}
 .smused{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .smtabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:thin}
 .smtab{flex:none;display:inline-flex;align-items:center;gap:8px;max-width:240px;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--muted);font:600 13px var(--body);cursor:pointer}
