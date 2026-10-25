@@ -5,7 +5,7 @@ import { cleanTest } from "@/lib/testStore";
 export async function PATCH(req: Request, ctx: RouteContext<"/api/tests/[id]">) {
   const { id } = await ctx.params;
   const t = cleanTest((await req.json().catch(() => ({}))) as Record<string, unknown>);
-  if (!Object.keys(t).length || t.name === "" || (t.taskIds && !t.taskIds.length)) return Response.json({ code: "bad_request" }, { status: 400 });
+  if (!Object.keys(t).length || t.name === "") return Response.json({ code: "bad_request" }, { status: 400 });
   try {
     return Response.json({ test: await updateTest(id, t) });
   } catch (e) {

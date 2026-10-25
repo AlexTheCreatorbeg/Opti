@@ -251,7 +251,6 @@ function TestEditor({ test, subjects, tasks, claudeOk, onTests, onDone }: Props 
   async function save() {
     if (!s || saving) return;
     if (!name.trim()) return setErr("Give the test a name, e.g. Kontrolinis: funkcijos.");
-    if (!mine.length) return setErr("Tick at least one topic.");
     if (mine.length > MAX_TASKS) return setErr(`Up to ${MAX_TASKS} tasks per test. Untick a few.`);
     setSaving(true);
     setErr("");
@@ -426,7 +425,7 @@ function TestDetail(p: Props & { test: TestRow; now: number; onEdit: () => void 
   // Everything the student did on this test's homework, read from Notion.
   async function gather(): Promise<TestMaterial> {
     const rows = test.taskIds.map((id) => (tasks || []).find((t) => t.id === id)).filter((t): t is TaskRow => !!t).sort((a, b) => coursePos(a) - coursePos(b));
-    if (!rows.length) throw new UiError("The homework of this test isn't in Notion any more. Edit the test and pick topics again.");
+    if (!rows.length) throw new UiError(test.taskIds.length ? "The homework of this test isn't in Notion any more. Edit the test and pick topics again." : "This test has no topics yet. Edit it and tick the homework it covers.");
     const linked = (notes || []).filter((n) => n.taskId && test.taskIds.includes(n.taskId) && INPUT_KINDS.includes(n.kind) && !test.noteIds.includes(n.id));
     await readPages(rows.map((t) => t.id).concat(linked.map((n) => n.id)), (done, all) => setStatus(`Reading your homework and notes from Notion… ${done}/${all}`));
     const tasksMd = rows.map((t) => `## ${taskLabel(t)}\n${pageCache.get(t.id) || ""}`).join("\n\n");

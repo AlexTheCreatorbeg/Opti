@@ -12,7 +12,7 @@ import { ACT_NAME, FEATURES, MODES, SUBJECTS, TITLES, featureInfo, findSubject, 
 import { clock, dayKey } from "@/lib/time";
 import { cleanTT, type Day } from "@/lib/timetable";
 import { daysUntil as daysUntilOf, isUpcoming, whenText } from "@/lib/tests";
-import { elapsed, type Active, type Card, type Note, type NoteRow, type Offer, type Photo, type SavedResult, type Session, type TaskRow, type TaskStatus, type TestRow, type FoundExercise, type VocabWord } from "@/lib/types";
+import { elapsed, type Active, type Card, type Note, type NoteRow, type Offer, type Photo, type SavedResult, type Session, type TaskRow, type TaskStatus, type TestRow, type EventRow, type FoundExercise, type VocabWord } from "@/lib/types";
 import AddHomework, { type AddInput } from "./AddHomework";
 import { SaveToDeck } from "./CardSheets";
 import Dashboard from "./Dashboard";
@@ -29,6 +29,7 @@ import SolveMap from "./SolveMap";
 import SolveWorkspace from "./SolveWorkspace";
 import SubjectEditor from "./SubjectEditor";
 import Timetable from "./Timetable";
+import Calendar from "./Calendar";
 import { useArmed } from "./useArmed";
 
 // "59 psl., 11" or "59 psl., 11, 12" — groups exercises by textbook page.
@@ -51,7 +52,7 @@ const tabsFor = (mode: Mode): [Tab, string, string][] => [
   ["subjects", "tabSubjects", modeInfo(mode).things],
   ["revise", "tabRevise", "Revise"],
   ["stats", "tabStats", "Progress"],
-  ...(mode === "school" ? [["timetable", "tabTimetable", "Timetable"] as [Tab, string, string]] : []),
+  ...(mode === "school" ? [["timetable", "tabTimetable", "Calendar"] as [Tab, string, string]] : []),
   ["notes", "tabNotes", "Notebook"],
   ["settings", "tabSettings", "Settings"],
 ];
@@ -172,6 +173,9 @@ export default function Opti() {
   const [openTest, setOpenTest] = useState<string | null>(null); // the test open on the Revise tab
   const [revView, setRevView] = useState<RevView>(init.rev); // Tests or Flashcards on the Revise tab
   const [deckStart, setDeckStart] = useState<{ deck: string; study: boolean } | null>(null); // a deck Flashcards opens on
+  const [events, setEvents] = useState<EventRow[] | null>(null); // school events on the Calendar tab
+  const [eventsErr, setEventsErr] = useState("");
+  const [ttOpen, setTtOpen] = useState(false); // the Calendar tab shows the weekly timetable
   const [current, setCurrent] = useState<SubjectCode | null>(init.res?.subject ?? null);
   const [taskSel, setTaskSel] = useState<string[]>([]); // ticked task ids; none = the latest unfinished
   const [note, setNote] = useState("");
@@ -323,6 +327,17 @@ export default function Opti() {
     }
   }, []);
 
+  const loadEvents = useCallback(async () => {
+    try {
+      const j = await getJson("/api/events");
+      setEvents(j.events as EventRow[]);
+      setEventsErr("");
+    } catch (e) {
+      setEventsErr((e as Error).message);
+      setEvents((t) => t ?? []);
+    }
+  }, []);
+
   // Notes saved in this browser before the Notebook moved to Notion go there once.
   const moveLocalNotes = useCallback(async (seedNotes: Note[], list: TaskRow[] | null) => {
     if (lsGet(KEYS.notesMoved, false)) return;
@@ -376,6 +391,7 @@ export default function Opti() {
         if (!st.notion) return;
         loadSubjects();
         loadTests();
+        loadEvents();
         const list = await loadTasks();
         if (cancelled) return;
         if (list) await moveLocalNotes(st.seed?.notes || [], list).catch(() => {});
@@ -383,7 +399,7 @@ export default function Opti() {
       })
       .catch(() => { if (!cancelled) setSvc({ claude: false, notion: false }); });
     return () => { cancelled = true; };
-  }, [loadTasks, loadNotes, loadSubjects, loadTests, moveLocalNotes]);
+  }, [loadTasks, loadNotes, loadSubjects, loadTests, loadEvents, moveLocalNotes]);
 
   // Clock tick while a timer runs.
   useEffect(() => {
@@ -963,11 +979,11 @@ export default function Opti() {
   // ---------- settings ----------
   async function wipeNotion() {
     const j = await getJson("/api/wipe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: "DELETE" }) });
-    const r = j.removed as { tasks: number; notes: number; subjects: number; tests?: number };
+    const r = j.removed as { tasks: number; notes: number; subjects: number; tests?: number; events?: number };
     setTaskSel([]);
     setOpenTest(null);
-    await Promise.all([loadTasks(), loadNotes(), loadSubjects(), loadTests()]);
-    const words = `Moved ${r.tasks} ${r.tasks === 1 ? "task" : "tasks"}, ${r.notes} ${r.notes === 1 ? "note" : "notes"}, ${r.subjects} own ${r.subjects === 1 ? "subject" : "subjects"} and ${r.tests || 0} ${r.tests === 1 ? "test" : "tests"} to Notion's trash. You can restore them there for 30 days.`;
+    await Promise.all([loadTasks(), loadNotes(), loadSubjects(), loadTests(), loadEvents()]);
+    const words = `Moved ${r.tasks} ${r.tasks === 1 ? "task" : "tasks"}, ${r.notes} ${r.notes === 1 ? "note" : "notes"}, ${r.subjects} own ${r.subjects === 1 ? "subject" : "subjects"}, ${r.tests || 0} ${r.tests === 1 ? "test" : "tests"} and ${r.events || 0} ${r.events === 1 ? "event" : "events"} to Notion's trash. You can restore them there for 30 days.`;
     return j.error ? `${j.error} ${words}` : words;
   }
   function clearDevice() {
@@ -1525,7 +1541,21 @@ export default function Opti() {
       )}
       {tab === "notes" && <Notebook notes={notes && notes.filter((x) => inMode(x.subject))} err={notesErr} kinds={KIND_LABEL} subjects={modeSubjects} onDelete={deleteNote} />}
       {tab === "stats" && <Homework sessions={sessions.filter((x) => inMode(x.subject))} subjects={modeSubjects} mode={mode} goalMin={goalMin} onGoal={setGoalMin} onDelete={(id) => setSessions((c) => c.filter((x) => x.id !== id))} />}
-      {tab === "timetable" && !explore && <Timetable tt={tt} onSave={setTt} />}
+      {tab === "timetable" && !explore && ttOpen && <Timetable tt={tt} onSave={setTt} onBack={() => setTtOpen(false)} />}
+      {tab === "timetable" && !explore && !ttOpen && (
+        <Calendar
+          tt={tt}
+          subjects={schoolSubjects}
+          tests={tests}
+          events={events}
+          err={eventsErr}
+          notionOk={!svc || svc.notion}
+          onTests={(f) => setTests((cur) => f(cur || []))}
+          onEvents={(f) => setEvents((cur) => f(cur || []))}
+          onOpenTest={openTestTab}
+          onTimetable={() => setTtOpen(true)}
+        />
+      )}
       {tab === "settings" && (
         <Settings
           layout={defLayout}

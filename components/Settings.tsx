@@ -137,7 +137,7 @@ export default function Settings(props: {
         <div>
           <h2>Danger zone</h2>
           <p className="note">
-            Deletes everything Opti saved in Notion: {c ? <><b>{c.tasks}</b> homework {c.tasks === 1 ? "task" : "tasks"}, <b>{c.notes}</b> Notebook {c.notes === 1 ? "note" : "notes"} and <b>{c.subjects}</b> of your own {c.subjects === 1 ? "subject or topic" : "subjects and topics"}</> : "your homework, Notebook and own subjects"}.
+            Deletes everything Opti saved in Notion: {c ? <><b>{c.tasks}</b> homework {c.tasks === 1 ? "task" : "tasks"}, <b>{c.notes}</b> Notebook {c.notes === 1 ? "note" : "notes"} and <b>{c.subjects}</b> of your own {c.subjects === 1 ? "subject or topic" : "subjects and topics"}</> : "your homework, Notebook and own subjects"}, plus your tests and calendar events.
             They go to Notion&apos;s trash, where you can restore them for 30 days. The databases themselves stay.
           </p>
         </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { JSDAY } from "@/lib/time";
+import { JSDAY, WEEK } from "@/lib/time";
 import { cleanTT, focusDay, isMath, span, toMin, type Day, type Lesson } from "@/lib/timetable";
 
 function WeekTable({ days, todayName }: { days: Day[]; todayName: string }) {
@@ -51,9 +51,80 @@ async function fileToBase64(f: File) {
   return btoa(bin);
 }
 
-// `embedded`: shown inside Settings rather than as its own tab.
-export default function Timetable({ tt, onSave, embedded = false }: { tt: Day[] | null; onSave: (days: Day[]) => void; embedded?: boolean }) {
+// One lesson row while editing: times and room as typed, checked on save.
+interface Row { key: number; start: string; end: string; subject: string; room: string }
+let rowKey = 0;
+const toRows = (d: Day | undefined): Row[] => (d?.lessons || []).map((l) => ({ key: ++rowKey, start: l.start || "", end: l.end || "", subject: l.subject, room: l.room || "" }));
+
+// The whole week by hand: each day's lessons in order, Monday to Friday plus any weekend day in use.
+function TimetableEditor({ tt, onSave, onCancel }: { tt: Day[] | null; onSave: (days: Day[]) => void; onCancel: () => void }) {
+  const [week, setWeek] = useState<Record<string, Row[]>>(() => Object.fromEntries(WEEK.map((w) => [w, toRows(tt?.find((d) => d.day === w))])));
+  const [weekend, setWeekend] = useState(() => !!tt?.some((d) => d.day === "Saturday" || d.day === "Sunday"));
+  const [err, setErr] = useState("");
+  const shown = WEEK.filter((w, i) => i < 5 || weekend);
+  const setDay = (w: string, f: (rows: Row[]) => Row[]) => setWeek((cur) => ({ ...cur, [w]: f(cur[w]) }));
+  const edit = (w: string, key: number, patch: Partial<Row>) => setDay(w, (rows) => rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  const add = (w: string) => setDay(w, (rows) => {
+    // A new lesson starts where the last one ended.
+    const last = rows[rows.length - 1];
+    return rows.concat({ key: ++rowKey, start: last?.end || "", end: "", subject: "", room: "" });
+  });
+  const moveRow = (w: string, i: number, step: number) => setDay(w, (rows) => {
+    const j = i + step;
+    if (j < 0 || j >= rows.length) return rows;
+    const next = rows.slice();
+    [next[i], next[j]] = [next[j], next[i]];
+    return next;
+  });
+
+  function save() {
+    const bad = shown.flatMap((w) => week[w].filter((r) => r.subject.trim() && ((r.start && toMin(r.start) == null) || (r.end && toMin(r.end) == null))).map(() => w));
+    if (bad.length) return setErr(`Write times like 08:00 (check ${bad[0]}).`);
+    const days = cleanTT({
+      days: shown.map((w) => ({ day: w, lessons: week[w].filter((r) => r.subject.trim()).map((r, i) => ({ n: i + 1, start: r.start, end: r.end, subject: r.subject.trim(), room: r.room.trim() })) })),
+    });
+    onSave(days);
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <p className="note">Each day&apos;s lessons in order. Leave the times empty if you don&apos;t know them. A lesson with no subject is left out.</p>
+      {shown.map((w) => (
+        <div key={w} className="ttedday">
+          <h2>{w}</h2>
+          {week[w].map((r, i) => (
+            <div key={r.key} className="ttedrow">
+              <span className="n">{i + 1}</span>
+              <input className="field" aria-label={`${w} lesson ${i + 1} start`} placeholder="08:00" inputMode="numeric" maxLength={5} value={r.start} onChange={(e) => edit(w, r.key, { start: e.target.value })} />
+              <input className="field" aria-label={`${w} lesson ${i + 1} end`} placeholder="08:45" inputMode="numeric" maxLength={5} value={r.end} onChange={(e) => edit(w, r.key, { end: e.target.value })} />
+              <input className="field subj" aria-label={`${w} lesson ${i + 1} subject`} placeholder="Subject" maxLength={60} value={r.subject} onChange={(e) => edit(w, r.key, { subject: e.target.value })} />
+              <input className="field" aria-label={`${w} lesson ${i + 1} room`} placeholder="Room" maxLength={20} value={r.room} onChange={(e) => edit(w, r.key, { room: e.target.value })} />
+              <span className="ttedbtns">
+                <button className="linkbtn" type="button" aria-label="Move up" disabled={i === 0} onClick={() => moveRow(w, i, -1)}>↑</button>
+                <button className="linkbtn" type="button" aria-label="Move down" disabled={i === week[w].length - 1} onClick={() => moveRow(w, i, 1)}>↓</button>
+                <button className="linkbtn danger" type="button" aria-label={`Remove ${w} lesson ${i + 1}`} onClick={() => setDay(w, (rows) => rows.filter((x) => x.key !== r.key))}>✕</button>
+              </span>
+            </div>
+          ))}
+          <button className="btn ghost sm" type="button" style={{ alignSelf: "flex-start" }} onClick={() => add(w)}>Add lesson</button>
+        </div>
+      ))}
+      <label className="note" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <input type="checkbox" checked={weekend} onChange={(e) => setWeekend(e.target.checked)} /> Lessons on Saturday or Sunday too
+      </label>
+      {err && <div className="msg bad" role="alert">{err}</div>}
+      <div className="actions">
+        <button className="btn sm" type="button" onClick={save}>Save timetable</button>
+        <button className="btn ghost sm" type="button" onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+// `embedded`: shown inside Settings rather than as its own tab. `onBack`: opened from the Calendar.
+export default function Timetable({ tt, onSave, embedded = false, onBack }: { tt: Day[] | null; onSave: (days: Day[]) => void; embedded?: boolean; onBack?: () => void }) {
   const [, tick] = useState(0);
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -90,9 +161,10 @@ export default function Timetable({ tt, onSave, embedded = false }: { tt: Day[] 
   const upload = (
     <div className="actions">
       <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && importPhoto(e.target.files[0])} />
-      <button className="btn ghost sm" type="button" disabled={busy} onClick={() => fileRef.current?.click()}>
+      <button className="btn ghost sm" type="button" disabled={busy || editing} onClick={() => fileRef.current?.click()}>
         {busy ? "Reading photo…" : tt?.length ? "Replace from photo" : "Add from photo"}
       </button>
+      {!editing && <button className="btn ghost sm" type="button" disabled={busy} onClick={() => { setErr(""); setEditing(true); }}>{tt?.length ? "Edit" : "Type it in"}</button>}
     </div>
   );
 
@@ -122,13 +194,15 @@ export default function Timetable({ tt, onSave, embedded = false }: { tt: Day[] 
 
   return (
     <section className="card" {...(embedded ? {} : { id: "paneTimetable", role: "tabpanel", "aria-labelledby": "tabTimetable" })}>
+      {onBack && <button className="linkbtn" type="button" style={{ alignSelf: "flex-start", paddingLeft: 0 }} onClick={onBack}>← Calendar</button>}
       <div className="outhead">
-        <div><h1>Timetable</h1><p className="note">{sub}</p></div>
+        <div><h1>Timetable</h1><p className="note">{editing ? "Editing your week" : sub}</p></div>
         {upload}
       </div>
-      {!has && <p className="note">No timetable yet. Add a photo of your timetable and Opti reads it.</p>}
+      {editing && <TimetableEditor tt={tt} onSave={(days) => { onSave(days); setEditing(false); }} onCancel={() => setEditing(false)} />}
+      {!has && !editing && <p className="note">No timetable yet. Add a photo of your timetable and Opti reads it, or type it in.</p>}
       {err && <div className="msg bad" role="alert">{err}</div>}
-      {has && f && (
+      {has && f && !editing && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div className="ttgrid">
             <div className="now">
