@@ -141,10 +141,12 @@ const scrollTo = (el: HTMLElement | null, block: ScrollLogicalPosition) => reque
 // How many tasks can be ticked for one run, so the answer and the Notion read stay a sensible size.
 const MAX_TICK = 6;
 
-// The task Opti works on when none is picked: the newest unfinished one, else the newest.
+// The task Opti works on when none is picked: the newest unfinished homework, else the
+// newest homework, else the newest extra practice.
 function defaultTask(list: TaskRow[]): TaskRow | null {
-  const open = list.filter((t) => t.status !== "Done");
-  return open[open.length - 1] || list[list.length - 1] || null;
+  const hw = list.filter((t) => t.assigned);
+  const open = hw.filter((t) => t.status !== "Done");
+  return open[open.length - 1] || hw[hw.length - 1] || list[list.length - 1] || null;
 }
 
 // Reads this device's saved state once. Opti renders only in the browser
@@ -830,38 +832,41 @@ export default function Opti() {
     runAction(input.act, code, input.note, [], undefined, { kind: input.kind, text: input.text, photos: input.photos });
   }
 
-  // Step 2: the ticked exercises go to Notion; "solve" starts Solve on the first one.
-  async function savePicked(code: SubjectCode, chosen: FoundExercise[], solve: boolean) {
+  // Step 2: the exercises go to Notion, the ticked ones as homework and the rest as extra
+  // practice; "solve" starts Solve on the homework.
+  async function savePicked(code: SubjectCode, out: FoundExercise[], homework: FoundExercise[], solve: boolean) {
     if (!found || pickSaving) return;
     setPickSaving(true);
     setPickErr("");
     try {
-      const fresh = chosen.filter((e) => !e.saved);
       let created: TaskRow[] = [];
-      if (fresh.length) {
+      let promoted: TaskRow[] = [];
+      if (out.length) {
         const j = await getJson("/api/tasks/photo", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: "save", subject: code, exercises: fresh, images: found.images.map((p) => ({ data: p.data, mediaType: p.mediaType })) }),
+          body: JSON.stringify({ mode: "save", subject: code, exercises: out, images: found.images.map((p) => ({ data: p.data, mediaType: p.mediaType })) }),
         });
         created = j.created as TaskRow[];
+        promoted = (j.promoted as TaskRow[] | undefined) || [];
       }
-      const all = (tasks || []).concat(created);
-      if (created.length) setTasks(all);
-      // The tasks to open: every ticked one, new or already in Notion.
+      const all = (tasks || []).map((t) => promoted.find((x) => x.id === t.id) || t).concat(created);
+      if (created.length || promoted.length) setTasks(all);
+      // The tasks to open: every homework one, new or already in Notion.
       const same = (t: TaskRow, e: FoundExercise) => t.subject === code && t.exercise.trim().toLowerCase() === e.exercise.trim().toLowerCase() && (e.page == null || (t.page ?? null) === e.page);
-      const ids = [...new Set(chosen.map((e) => all.find((t) => same(t, e))?.id).filter((x): x is string => !!x))];
-      if (!ids.length && created.length) ids.push(...created.map((t) => t.id));
+      const ids = [...new Set(homework.map((e) => all.find((t) => same(t, e))?.id).filter((x): x is string => !!x))];
       setFound(null);
       setTab("subjects");
       if (code !== current) { setPhotos([]); setPhotoErr(""); }
       setCurrent(code);
       setNote("");
-      if (ids.length) setTaskSel(ids.slice(0, MAX_TICK));
-      const n = created.length;
-      const text = n
-        ? `Saved ${n} ${n === 1 ? "exercise" : "exercises"} to ${code}: ${created.map((t) => t.exercise).join(", ")}.`
-        : `Those are already in ${code} in Notion.`;
+      setTaskSel(ids.slice(0, MAX_TICK));
+      const hw = created.filter((t) => t.assigned).concat(promoted);
+      const extra = created.filter((t) => !t.assigned);
+      const text = [
+        hw.length ? `Saved ${hw.length} homework ${hw.length === 1 ? "exercise" : "exercises"} to ${code}: ${hw.map((t) => t.exercise).join(", ")}.` : "",
+        extra.length ? `${extra.length} more went to Extra practice.` : "",
+      ].filter(Boolean).join(" ") || `Those are already in ${code} in Notion.`;
       setScan({ from: found.from, subject: code, busy: false, text, bad: false });
       if (solve && ids.length) runAction("solve", code, "", ids.slice(0, MAX_TICK), all);
       else scrollTo(panelRef.current, "start");
@@ -870,6 +875,17 @@ export default function Opti() {
     } finally {
       setPickSaving(false);
     }
+  }
+
+  // Moves a task between homework and extra practice, here and in Notion.
+  function setAssigned(id: string, assigned: boolean) {
+    const was = tasks?.find((t) => t.id === id);
+    if (!was) return;
+    setTasks((list) => list && list.map((t) => (t.id === id ? { ...t, assigned } : t)));
+    getJson("/api/tasks/" + id, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assigned }) }).catch(() => {
+      setTasks((list) => list && list.map((t) => (t.id === id ? { ...t, assigned: was.assigned } : t)));
+      setTasksErr("Couldn't move the task in Notion. Try again.");
+    });
   }
 
   // Moves every task of a subject to Notion's trash.
@@ -1050,7 +1066,7 @@ export default function Opti() {
     }
     if (svc && !svc.notion) return { text: "Notion not available", empty: true };
     if (!tasks) return { text: "Loading…", empty: false };
-    const list = subjTasks(s.code);
+    const list = subjTasks(s.code).filter((t) => t.assigned); // extra practice never counts
     if (!list.length) return { text: "No homework yet", empty: true };
     const open = list.filter((t) => t.status !== "Done").length;
     return { text: `${list.length} ${list.length === 1 ? "task" : "tasks"} · ${open ? open + " to do" : "all done"}`, empty: false };
@@ -1060,11 +1076,28 @@ export default function Opti() {
   const curTasks = cur ? subjTasks(cur.code) : [];
   const auto = defaultTask(curTasks);
   const nTick = taskSel.filter((id) => curTasks.some((t) => t.id === id)).length;
-  const openIds = curTasks.filter((t) => t.status !== "Done").map((t) => t.id).slice(-MAX_TICK);
+  const curHw = curTasks.filter((t) => t.assigned);
+  const curExtra = curTasks.filter((t) => !t.assigned);
+  const openIds = curHw.filter((t) => t.status !== "Done").map((t) => t.id).slice(-MAX_TICK);
   const tickNote = nTick
     ? `${nTick} ticked. Solve works through ${nTick === 1 ? "it" : "all of them"} in one answer.`
     : photos.length ? "None ticked: Opti uses the task in the attached photo." : auto ? `None ticked: Opti uses the latest unfinished, ${auto.title}.` : "";
   const toggleTask = (id: string) => setTaskSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : s.length >= MAX_TICK ? s : s.concat(id)));
+  // One task in the Subjects tab's list: tick it to work on it, or move it between homework and extra practice.
+  const taskRow = (t: TaskRow) => {
+    const on = taskSel.includes(t.id);
+    return (
+      <li key={t.id} className={(on ? "on" : "") + (t.status === "Done" ? " isdone" : "")}>
+        <label>
+          <input type="checkbox" checked={on} disabled={!on && nTick >= MAX_TICK} onChange={() => toggleTask(t.id)} />
+          <span className="tname">{t.page != null ? `p. ${t.page} · ` : ""}{t.title}</span>
+        </label>
+        {t.status !== "To do" && <span className={"pill " + (t.status === "Done" ? "done" : "nd")}>{t.status === "Done" ? "Done" : "Not finished"}</span>}
+        <button className="linkbtn mv" type="button" onClick={() => setAssigned(t.id, !t.assigned)} aria-label={t.assigned ? `Move ${t.title} to extra practice` : `Make ${t.title} homework`}>{t.assigned ? "Move to extra" : "Make homework"}</button>
+        <a className="linkbtn" href={t.url} target="_blank" rel="noreferrer" aria-label={`Open ${t.title} in Notion`}>Notion</a>
+      </li>
+    );
+  };
 
   // Arrow keys move between the rail's tabs (up and down on the rail, left and right on a phone's bar).
   function onTabsKey(e: React.KeyboardEvent) {
@@ -1181,7 +1214,7 @@ export default function Opti() {
         <Dashboard
           mode={mode}
           subjects={modeSubjects}
-          tasks={tasks && tasks.filter((t) => inMode(t.subject))}
+          tasks={tasks && tasks.filter((t) => inMode(t.subject) && t.assigned)}
           notionOk={!svc || svc.notion}
           sessions={sessions.filter((x) => inMode(x.subject))}
           notes={notes && notes.filter((x) => inMode(x.subject))}
@@ -1277,24 +1310,20 @@ export default function Opti() {
                     {nTick > 0 && <button className="linkbtn" type="button" onClick={() => setTaskSel([])}>Clear</button>}
                   </div>
                 </div>
-                {curTasks.length ? (
+                {curHw.length ? (
                   <ul className="tasklist" aria-labelledby="taskLbl">
-                    {curTasks.slice().reverse().map((t) => {
-                      const on = taskSel.includes(t.id);
-                      return (
-                        <li key={t.id} className={(on ? "on" : "") + (t.status === "Done" ? " isdone" : "")}>
-                          <label>
-                            <input type="checkbox" checked={on} disabled={!on && nTick >= MAX_TICK} onChange={() => toggleTask(t.id)} />
-                            <span className="tname">{t.page != null ? `p. ${t.page} · ` : ""}{t.title}</span>
-                          </label>
-                          {t.status !== "To do" && <span className={"pill " + (t.status === "Done" ? "done" : "nd")}>{t.status === "Done" ? "Done" : "Not finished"}</span>}
-                          <a className="linkbtn" href={t.url} target="_blank" rel="noreferrer" aria-label={`Open ${t.title} in Notion`}>Notion</a>
-                        </li>
-                      );
-                    })}
+                    {curHw.slice().reverse().map((t) => taskRow(t))}
                   </ul>
                 ) : (
-                  <p className="note">No homework saved yet.</p>
+                  <p className="note">{curExtra.length ? "No homework set. Everything here is extra practice." : "No homework saved yet."}</p>
+                )}
+                {curExtra.length > 0 && (
+                  <details className="extra">
+                    <summary>Extra practice <span className="note" style={{ display: "inline" }}>({curExtra.length}, doesn&apos;t count toward your homework)</span></summary>
+                    <ul className="tasklist">
+                      {curExtra.slice().reverse().map((t) => taskRow(t))}
+                    </ul>
+                  </details>
                 )}
                 {tickNote && <p className="note">{tickNote}</p>}
                 {curTasks.length > 0 && (
