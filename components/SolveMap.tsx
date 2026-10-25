@@ -254,7 +254,6 @@ function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolea
 
   const v = view;
   const chip = (key: string, label: string) => <button key={key} type="button" className="fchip" onClick={() => pick(key)}><Maths text={label} /></button>;
-  const stepNo = (id: string) => map.steps.findIndex((t) => t.id === id) + 1;
 
   function side() {
     if (!sel) {
@@ -262,7 +261,7 @@ function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolea
         <>
           <p className="eyebrow">Start here</p>
           <h2>General solution</h2>
-          <p className="note">Click the big bubble in the middle. It opens a really simple example, the main theory built on it and the general solution for every part, and splits into the special cases.</p>
+          <p className="note">Click the big bubble in the middle. It opens the main theory and a really simple example solved the easy way, and splits into the special cases.</p>
           <div className="actions"><button className="btn sm" type="button" onClick={openUp}>Open the general solution</button></div>
         </>
       );
@@ -274,32 +273,18 @@ function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolea
         <>
           <p className="eyebrow">{map.method.label}</p>
           <h2>General solution</h2>
+          {(map.method.idea || map.method.formulas.length > 0) && (
+            <div className="smhint">
+              <b>Main theory</b>
+              {map.method.idea && <Prose text={map.method.idea} />}
+              {map.method.formulas.length > 0 && <Prose text={map.method.formulas.map((f) => "- " + f).join("\n")} />}
+            </div>
+          )}
           {map.method.example && (
             <div className="smhint smeasy">
               <b>Really simple example</b>
               <Prose text={map.method.example} />
               {map.method.exampleSteps.length > 0 && <ol className="smsteps">{map.method.exampleSteps.map((x, i) => <li key={i}><Prose text={x} /></li>)}</ol>}
-            </div>
-          )}
-          {(map.method.idea || map.method.formulas.length > 0) && (
-            <div className="smhint">
-              <b>Main theory{map.method.example ? ", on the example" : ""}</b>
-              {map.method.idea && <Prose text={map.method.idea} />}
-              {map.method.formulas.length > 0 && <Prose text={map.method.formulas.map((f) => "- " + f).join("\n")} />}
-            </div>
-          )}
-          {map.steps.length > 0 && (
-            <div className="smhint">
-              <b>General solution, step by step</b>
-              <ol className="smsteps">
-                {map.steps.map((t) => (
-                  <li key={t.id}>
-                    <span className="smstep"><Maths text={t.label} /></span>
-                    <Prose text={t.text} />
-                    {t.example && <div className="smex"><span>In the example:</span> <Maths text={t.example} /></div>}
-                  </li>
-                ))}
-              </ol>
             </div>
           )}
           {map.cases.length > 0 && <div className="smused"><span className="note">Special cases</span>{map.cases.map((c) => chip("c:" + c.id, c.label))}</div>}
@@ -309,11 +294,10 @@ function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolea
     }
     if (n.kind === "case") {
       const c = map.cases.find((x) => x.id === n.id)!;
-      const from = stepNo(c.step);
       const parts = map.parts.filter((p) => p.case === c.id);
       return (
         <>
-          <p className="eyebrow">Special case{from ? ` · branches off step ${from}` : ""}</p>
+          <p className="eyebrow">Special case</p>
           <h2><Maths text={c.label} /></h2>
           {c.when && <div className="smhint"><b>When</b><Prose text={c.when} /></div>}
           {c.theory && <div className="smhint"><b>Additional theory</b><Prose text={c.theory} /></div>}
