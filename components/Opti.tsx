@@ -19,6 +19,7 @@ import { elapsed, type Active, type Card, type Note, type NoteRow, type Offer, t
 import AddHomework, { type AddInput } from "./AddHomework";
 import { SaveToDeck } from "./CardSheets";
 import Dashboard from "./Dashboard";
+import DevLog from "./DevLog";
 import Flashcards from "./Flashcards";
 import Homework from "./Homework";
 import Notebook from "./Notebook";
@@ -1245,6 +1246,7 @@ export default function Opti() {
             </button>
           ))}
         </div>
+        <DevLog notionOk={!svc || svc.notion} />
         <button type="button" className="hdrset" aria-label="Settings" aria-pressed={tab === "settings"} onClick={() => setTab("settings")}>
           <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{GEAR}</svg>
         </button>
