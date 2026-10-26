@@ -7,8 +7,8 @@ import { KEYS, lsGet, lsSet, newId } from "@/lib/storage";
 import { dayKey, shortDate } from "@/lib/time";
 import { useArmed } from "./useArmed";
 
-// The Dev log: a button in the header, on every tab, that opens Alan's notes for
-// building Opti itself. Future features, ideas and fixes, each To do, Doing or Done.
+// The Dev log: a thin line above the whole site (computers only) with Alan's notes
+// for building Opti itself. It opens a side panel with the full list. Future features, ideas and fixes, each To do, Doing or Done.
 // Kept in the "Dev log" database in OPTI, and in this browser until Notion answers.
 
 const LOG_ICON = <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M6 3.5h9l3.5 3.5v13.5H6z" /><path d="M14.5 3.5V7.5h4" /><path d="M9 12h6.5M9 15.5h4" /><path d="M9 8.5h2.5" /></svg>;
@@ -38,7 +38,6 @@ export default function DevLog({ notionOk }: { notionOk: boolean }) {
   }, [notionOk, commit]);
   useEffect(load, [load]);
 
-  const openCount = items.filter((x) => x.status !== "Done").length;
 
   async function add(title: string, kind: DevKind) {
     const tmp: DevItem = { id: newId(), url: "", title, kind, status: "To do", note: "", done: null, created: Date.now() };
@@ -81,14 +80,42 @@ export default function DevLog({ notionOk }: { notionOk: boolean }) {
     }
   }
 
+  const doing = items.filter((x) => x.status === "Doing");
+  const todo = items.filter((x) => x.status === "To do");
+  const fixes = todo.filter((x) => x.kind === "Fix").length;
+
   return (
     <>
-      <button type="button" className="devbtn" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setOpen(true); load(); }} title="Dev log: features, ideas and fixes for Opti">
-        {LOG_ICON}<span className="lab">Dev log</span>
-        {openCount > 0 && <span className="devcount" aria-label={openCount + " open"}>{openCount}</span>}
-      </button>
+      <div className="devstrip devzone" role="region" aria-label="Dev log">
+        <button type="button" className="devtag" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setOpen(true); load(); }} title="Open the Dev log">
+          {LOG_ICON}<span>DEV LOG</span>
+        </button>
+        <span className="devstat">
+          <b>{doing.length}</b> doing <i>·</i> <b>{todo.length}</b> to do{fixes > 0 && <> <i>·</i> <b className="fixn">{fixes}</b> {fixes === 1 ? "fix" : "fixes"}</>}
+        </span>
+        <button type="button" className="devnow" onClick={() => { setOpen(true); load(); }} title={doing.map((x) => x.title).join("\n") || undefined}>
+          {doing.length ? <><span className="devnowlab">Now:</span> {doing[0].title}{doing.length > 1 && <i> +{doing.length - 1}</i>}</>
+            : todo.length ? <><span className="devnowlab">Next:</span> {todo[todo.length - 1].title}</>
+            : <span className="devnowlab">{loading ? "Reading…" : "Nothing planned yet"}</span>}
+        </button>
+        <QuickAdd onAdd={add} />
+      </div>
       {open && <Panel items={items} err={err} loading={loading} notionOk={notionOk} onAdd={add} onChange={change} onRemove={remove} onClose={() => setOpen(false)} />}
     </>
+  );
+}
+
+// The line's own add box: type, pick a kind, Enter.
+function QuickAdd({ onAdd }: { onAdd: (title: string, kind: DevKind) => void }) {
+  const [text, setText] = useState("");
+  const [kind, setKind] = useState<DevKind>("Feature");
+  return (
+    <form className="devquick" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { onAdd(text.trim(), kind); setText(""); } }}>
+      <select value={kind} aria-label="Type" onChange={(e) => setKind(e.target.value as DevKind)}>
+        {DEV_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+      </select>
+      <input value={text} maxLength={300} placeholder="Note a feature, idea or fix… Enter" aria-label="New Dev log entry" onChange={(e) => setText(e.target.value)} />
+    </form>
   );
 }
 
@@ -121,7 +148,7 @@ function Panel(p: { items: DevItem[]; err: string; loading: boolean; notionOk: b
   }
 
   return (
-    <div className="overlay devover" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="overlay devover devzone" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <section className="devlog" role="dialog" aria-modal="true" aria-labelledby="devTitle">
         <div className="outhead">
           <div>

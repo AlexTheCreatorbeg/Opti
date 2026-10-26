@@ -1197,6 +1197,7 @@ export default function Opti() {
 
   return (
     <div className="wrap">
+      <DevLog notionOk={!svc || svc.notion} />
       <nav className="siderail" aria-label="Opti">
         <div className="railtabs" role="tablist" aria-label="Dashboard" aria-orientation="vertical" ref={tabsRef} onKeyDown={onTabsKey}>
           {TABS.map(([k, id, label]) => (
@@ -1246,7 +1247,6 @@ export default function Opti() {
             </button>
           ))}
         </div>
-        <DevLog notionOk={!svc || svc.notion} />
         <button type="button" className="hdrset" aria-label="Settings" aria-pressed={tab === "settings"} onClick={() => setTab("settings")}>
           <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{GEAR}</svg>
         </button>
