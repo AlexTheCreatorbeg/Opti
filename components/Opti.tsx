@@ -10,7 +10,7 @@ import { loadCache } from "@/lib/cardSync";
 import { KEYS, lsGet, lsSet, newId } from "@/lib/storage";
 import { loadDefaultLayout, loadSpeed, sameLayout, saveDefaultLayout, saveSpeed, type Layout, type Speed } from "@/lib/layout";
 import { PART_HEAD, PART_KEYS, joinParts, partLabel, splitSolve, type PartKey } from "@/lib/solveParts";
-import { ACT_NAME, FEATURES, MODES, SUBJECTS, TITLES, featureInfo, findSubject, modeInfo, subjectByCode, subjectColor, subjectMode, type Act, type Mode, type Subject, type SubjectCode } from "@/lib/subjects";
+import { ACT_NAME, FEATURES, MODES, SUBJECTS, TITLES, featureInfo, findSubject, modeInfo, subjectByCode, subjectColor, subjectMode, type Act, type Feature, type Mode, type Subject, type SubjectCode } from "@/lib/subjects";
 import { clock, dayKey } from "@/lib/time";
 import { cleanTT, type Day } from "@/lib/timetable";
 import { daysUntil as daysUntilOf, isUpcoming, whenText } from "@/lib/tests";
@@ -1158,6 +1158,12 @@ export default function Opti() {
   const nTick = taskSel.filter((id) => curTasks.some((t) => t.id === id)).length;
   const curHw = curTasks.filter((t) => t.assigned);
   const curExtra = curTasks.filter((t) => !t.assigned);
+  // Solve is the one big button; the other features sit right under it.
+  const curMore = cur ? FEATURES.filter((f) => f.key !== "solve" && cur.features.includes(f.key)) : [];
+  const featureBtn = (key: Feature, hero?: boolean) => {
+    const fi = featureInfo(key, mode);
+    return <button key={key} className={"act" + (hero ? " hero" : "")} type="button" disabled={busy || (explore && !note.trim() && !photos.length)} onClick={() => runAction(key)}>{hero && <span className="tag">Main feature</span>}<b>{fi.name}{hero && <span className="go" aria-hidden="true">→</span>}</b><small>{fi.desc}</small></button>;
+  };
   const openIds = curHw.filter((t) => t.status !== "Done").map((t) => t.id).slice(-MAX_TICK);
   const tickNote = nTick
     ? `${nTick} ticked. Solve works through ${nTick === 1 ? "it" : "all of them"} in one answer.`
@@ -1416,13 +1422,15 @@ export default function Opti() {
               </div>
               )}
 
-              <div className={"acts" + ([2, 4].includes(cur.features.length + (poemsOn(cur) ? 1 : 0)) ? " two" : "")}>
-                {FEATURES.filter((f) => cur.features.includes(f.key)).map((f) => {
-                  const fi = featureInfo(f.key, mode);
-                  return <button key={f.key} className="act" type="button" disabled={busy || (explore && !note.trim() && !photos.length)} onClick={() => runAction(f.key)}><b>{fi.name}</b><small>{fi.desc}</small></button>;
-                })}
-                {poemsOn(cur) && <button className="act" type="button" onClick={() => setPoemAdd(cur.code)}><b>Poem</b><small>Add a poem (eilėraštis) from text or a photo, then learn it by heart stanza by stanza</small></button>}
-              </div>
+              {cur.features.includes("solve") && featureBtn("solve", true)}
+
+              {(curMore.length > 0 || poemsOn(cur)) && (
+                <div className={"acts" + ((curMore.length + (poemsOn(cur) ? 1 : 0)) % 2 ? "" : " two")}>
+                  {curMore.map((f) => featureBtn(f.key))}
+                  {poemsOn(cur) && <button className="act" type="button" onClick={() => setPoemAdd(cur.code)}><b>Poem</b><small>Add a poem (eilėraštis) from text or a photo, then learn it by heart stanza by stanza</small></button>}
+                </div>
+              )}
+              {poemsOn(cur) && <button className="linkbtn" type="button" style={{ alignSelf: "flex-start" }} onClick={() => goTab("poems")}>Open my poems</button>}
 
               {cur.code === "ENG" && (
                 <div
@@ -1432,7 +1440,7 @@ export default function Opti() {
                   onDrop={(e) => { e.preventDefault(); setDragOn(false); takeMaterial(Array.from(e.dataTransfer.files || []), e.dataTransfer.getData("text/plain")); }}
                 >
                   <div>
-                    <h2>English tools</h2>
+                    <h3>English tools</h3>
                     <p className="note">Paste English material below, or drop a page photo or a .txt file on this box. Photos also count from Attached photos.</p>
                   </div>
                   <textarea
