@@ -27,15 +27,36 @@ interface Props {
   notionOk: boolean;
   claudeOk: boolean;
   onEvents: (f: (cur: EventRow[]) => EventRow[]) => void;
+  start?: string | null; // a poem just added from a subject's Poem button: opened, and its hints written
 }
 
 const isLocal = (id: string) => id.startsWith("l");
 const langOf = (s?: Subject) => (s && (s.lang === "en" || s.kind === "eng") ? "en" : "lt");
 
-export default function Poems({ subjects, notionOk, claudeOk, onEvents }: Props) {
+export interface PoemInput { id: string | null; subject: string; title: string; author: string; text: string; by: string | null; toCal: boolean }
+
+// Saves a new poem (to Notion, or this browser without it) and keeps it in the cache, so the
+// Poems view finds it when it opens. Also puts the reciting day on the Calendar if asked.
+export async function addPoem(x: PoemInput, o: { notionOk: boolean; subjects: Subject[]; onEvents: Props["onEvents"]; onErr: (e: string) => void }): Promise<Poem> {
+  const stanzas = splitPoem(x.text);
+  const fields = { subject: x.subject, title: x.title, author: x.author, stanzas, by: x.by, about: "", help: [], prog: { ...NEW_PROGRESS } };
+  let poem: Poem = { ...fields, id: newId(), url: "", created: Date.now() };
+  if (o.notionOk) poem = (await postJson("/api/poems", fields)).poem as Poem;
+  lsSet(KEYS.poems, [poem, ...lsGet<Poem[]>(KEYS.poems, []).filter((p) => p.id !== poem.id)]);
+  if (x.toCal && x.by && o.notionOk) {
+    const s = findSubject(o.subjects, x.subject);
+    const name = (langOf(s) === "lt" ? "Eilėraštis: " : "Poem: ") + (x.title || stanzas[0][0]);
+    postJson("/api/events", { name, kind: "Deadline", date: x.by, subject: x.subject })
+      .then((j) => o.onEvents((cur) => cur.concat(j.event as EventRow)))
+      .catch((e) => o.onErr("The poem is saved, but it didn't go on the Calendar: " + (e as Error).message));
+  }
+  return poem;
+}
+
+export default function Poems({ subjects, notionOk, claudeOk, onEvents, start }: Props) {
   const [poems, setPoemsState] = useState<Poem[]>(() => lsGet<Poem[]>(KEYS.poems, []));
   const [err, setErr] = useState("");
-  const [view, setView] = useState<View>({ k: "list" });
+  const [view, setView] = useState<View>(() => (start ? { k: "poem", id: start } : { k: "list" }));
   const [adding, setAdding] = useState<Poem | null | "new">(null);
   const [hinting, setHinting] = useState<string[]>([]); // poems Claude is writing hints for
   const [today] = useState(() => dayKey(Date.now()));
@@ -91,28 +112,28 @@ export default function Poems({ subjects, notionOk, claudeOk, onEvents }: Props)
     }
   }, [claudeOk, subjects, change]);
 
-  async function save(x: { id: string | null; subject: string; title: string; author: string; text: string; by: string | null; toCal: boolean }) {
-    const stanzas = splitPoem(x.text);
+  // A poem added from a subject gets its hints here, where they are saved.
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current || !start) return;
+    started.current = true;
+    const p = ref.current.find((x) => x.id === start);
+    if (p && !p.help.length) writeHints(p);
+  }, [start, writeHints]);
+
+  async function save(x: PoemInput) {
     const old = x.id ? ref.current.find((p) => p.id === x.id) : null;
     if (old) {
+      const stanzas = splitPoem(x.text);
       const same = joinPoem(old.stanzas) === joinPoem(stanzas);
       change(old.id, { subject: x.subject, title: x.title, author: x.author, by: x.by, ...(same ? {} : { stanzas, help: [], prog: { ...NEW_PROGRESS } }) });
       if (!same) writeHints({ ...old, stanzas, title: x.title, author: x.author });
-    } else {
-      const fields = { subject: x.subject, title: x.title, author: x.author, stanzas, by: x.by, about: "", help: [], prog: { ...NEW_PROGRESS } };
-      let poem: Poem = { ...fields, id: newId(), url: "", created: Date.now() };
-      if (notionOk) poem = (await postJson("/api/poems", fields)).poem as Poem;
-      commit([poem, ...ref.current]);
-      writeHints(poem);
-      setView({ k: "poem", id: poem.id });
+      return;
     }
-    if (x.toCal && x.by && notionOk) {
-      const s = findSubject(subjects, x.subject);
-      const name = (langOf(s) === "lt" ? "Eilėraštis: " : "Poem: ") + (x.title || stanzas[0][0]);
-      postJson("/api/events", { name, kind: "Deadline", date: x.by, subject: x.subject })
-        .then((j) => onEvents((cur) => cur.concat(j.event as EventRow)))
-        .catch((e) => setErr("The poem is saved, but it didn't go on the Calendar: " + (e as Error).message));
-    }
+    const poem = await addPoem(x, { notionOk, subjects, onEvents, onErr: setErr });
+    commit([poem, ...ref.current.filter((p) => p.id !== poem.id)]);
+    writeHints(poem);
+    setView({ k: "poem", id: poem.id });
   }
 
   function remove(id: string) {
@@ -528,9 +549,9 @@ function Recite(p: { poem: Poem; which: number[]; hide: Hide; why: "join" | "rev
 
 // ---------- adding or editing a poem ----------
 
-function AddPoem(p: { poem: Poem | null; subjects: Subject[]; notionOk: boolean; claudeOk: boolean; onSave: (x: { id: string | null; subject: string; title: string; author: string; text: string; by: string | null; toCal: boolean }) => Promise<void>; onClose: () => void }) {
+export function AddPoem(p: { poem: Poem | null; subjects: Subject[]; subject?: string; notionOk: boolean; claudeOk: boolean; onSave: (x: PoemInput) => Promise<void>; onClose: () => void }) {
   const lt = p.subjects.find((s) => s.kind === "lt") || p.subjects[0];
-  const [subject, setSubject] = useState(p.poem?.subject || lt?.code || "LT");
+  const [subject, setSubject] = useState(p.poem?.subject || p.subject || lt?.code || "LT");
   const [title, setTitle] = useState(p.poem?.title || "");
   const [author, setAuthor] = useState(p.poem?.author || "");
   const [text, setText] = useState(p.poem ? joinPoem(p.poem.stanzas) : "");

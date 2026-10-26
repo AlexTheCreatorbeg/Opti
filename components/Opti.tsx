@@ -24,7 +24,7 @@ import Homework from "./Homework";
 import Notebook from "./Notebook";
 import PhotoTasks, { type PhotoPick } from "./PhotoTasks";
 import PinnedExercise, { fitPin, newPin, type Pin } from "./PinnedExercise";
-import Poems from "./Poems";
+import Poems, { AddPoem, addPoem } from "./Poems";
 import Prose from "./Prose";
 import Settings from "./Settings";
 import Revise, { type RevView } from "./Revise";
@@ -111,6 +111,8 @@ interface Result {
 const usesMap = (s: Subject) => s.kind === "calc" && subjectMode(s) === "school";
 // Physics homework is solved the textbook's way (Duota, Sprendimas, Atsakymas) with a diagram.
 const usesPhys = (s: Subject) => s.kind === "phys" && subjectMode(s) === "school";
+// Lietuvių kalba gets a Poem button: poems learned by heart, kept on the Revise tab.
+const poemsOn = (s: Subject) => s.kind === "lt" && subjectMode(s) === "school";
 
 // The line under a finished Solve Map, before it is opened.
 function mapNote(maps: MapSlot[], busy: boolean) {
@@ -205,6 +207,8 @@ export default function Opti() {
   const [tests, setTests] = useState<TestRow[] | null>(null);
   const [testsErr, setTestsErr] = useState("");
   const [openTest, setOpenTest] = useState<string | null>(null); // the test open on the Revise tab
+  const [poemAdd, setPoemAdd] = useState<SubjectCode | null>(null); // the Poem button's sheet, for this subject
+  const [poemStart, setPoemStart] = useState<string | null>(null); // a poem just added there, opened on the Revise tab
   const [revView, setRevView] = useState<RevView>(init.rev); // Tests, Flashcards or Poems on the Revise tab
   const [deckStart, setDeckStart] = useState<{ deck: string; study: boolean } | null>(null); // a deck Flashcards opens on
   const [events, setEvents] = useState<EventRow[] | null>(null); // school events on the Calendar tab
@@ -1410,20 +1414,13 @@ export default function Opti() {
               </div>
               )}
 
-              <div className={"acts" + (cur.features.length < 3 ? " two" : "")}>
+              <div className={"acts" + ([2, 4].includes(cur.features.length + (poemsOn(cur) ? 1 : 0)) ? " two" : "")}>
                 {FEATURES.filter((f) => cur.features.includes(f.key)).map((f) => {
                   const fi = featureInfo(f.key, mode);
                   return <button key={f.key} className="act" type="button" disabled={busy || (explore && !note.trim() && !photos.length)} onClick={() => runAction(f.key)}><b>{fi.name}</b><small>{fi.desc}</small></button>;
                 })}
+                {poemsOn(cur) && <button className="act" type="button" onClick={() => setPoemAdd(cur.code)}><b>Poem</b><small>Add a poem (eilėraštis) from text or a photo, then learn it by heart stanza by stanza</small></button>}
               </div>
-
-              {!explore && cur.kind === "lt" && (
-                <button type="button" className="resume" onClick={() => goTab("poems")}>
-                  <span className="swatch" style={{ background: cur.color }} />
-                  <span className="txt"><small>Eilėraščiai</small><b>Learn a poem by heart</b></span>
-                  <span className="go" aria-hidden="true">→</span>
-                </button>
-              )}
 
               {cur.code === "ENG" && (
                 <div
@@ -1681,6 +1678,21 @@ export default function Opti() {
       })()}
       {toDeck && res && res.cards.length > 0 && <SaveToDeck cards={res.cards} deck={res.subject + "::" + (res.title.split(" · ").slice(2).join(" · ") || res.task || "Cards").replace(/::/g, " ").slice(0, 80)} onClose={() => setToDeck(false)} />}
       {pin && <PinnedExercise pin={pin} onChange={movePin} onClose={unpin} />}
+      {poemAdd && (
+        <AddPoem
+          poem={null}
+          subject={poemAdd}
+          subjects={schoolSubjects}
+          notionOk={!svc || svc.notion}
+          claudeOk={!!svc?.claude}
+          onSave={async (x) => {
+            const p = await addPoem(x, { notionOk: !svc || svc.notion, subjects: schoolSubjects, onEvents: (f) => setEvents((cur) => f(cur || [])), onErr: () => {} });
+            setPoemStart(p.id);
+            goTab("poems");
+          }}
+          onClose={() => setPoemAdd(null)}
+        />
+      )}
 
       {tab === "revise" && (
         <Revise
@@ -1718,7 +1730,7 @@ export default function Opti() {
               onOpenTest={openTestTab}
             />
           }
-          poems={<Poems subjects={schoolSubjects} notionOk={!svc || svc.notion} claudeOk={!!svc?.claude} onEvents={(f) => setEvents((cur) => f(cur || []))} />}
+          poems={<Poems key={poemStart || ""} start={poemStart} subjects={schoolSubjects} notionOk={!svc || svc.notion} claudeOk={!!svc?.claude} onEvents={(f) => setEvents((cur) => f(cur || []))} />}
         />
       )}
       {tab === "notes" && (
