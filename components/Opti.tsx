@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CLAUDE_COPY, UiError, claudeErr, getJson, readStream } from "@/lib/client";
 import { photoError, readPhoto } from "@/lib/photos";
-import { READING_TOPICS, cardsPrompt, physSolvePrompt, conspectPrompt, exploreCardsPrompt, exploreConspectPrompt, extractTheory, learnPartPrompt, learnPrompt, materialLine, photoLine, solveMapPrompt, solvePartPrompt, readingPrompt, solvePrompt, vocabPrompt, type MaterialKind } from "@/lib/prompts";
-import { cleanMap, cleanSlots, mapsToMd, type MapSlot } from "@/lib/solveMap";
-import { cleanPhys, cleanPhysSlots, physSlotsToMd, type PhysSlot } from "@/lib/physSolve";
+import { READING_TOPICS, cardsPrompt, physPartPrompt, physSolvePrompt, physSplitPrompt, conspectPrompt, exploreCardsPrompt, exploreConspectPrompt, extractTheory, learnPartPrompt, learnPrompt, materialLine, photoLine, solveMapPrompt, solvePartPrompt, readingPrompt, solvePrompt, vocabPrompt, type MaterialKind } from "@/lib/prompts";
+import { cleanMap, cleanSlots, mapsToMd, splitExercise, type MapSlot } from "@/lib/solveMap";
+import { chunkParts, cleanPhys, cleanPhysSlots, cleanSplit, physSlotsToMd, type PhysExercise, type PhysSlot } from "@/lib/physSolve";
 import { loadCache } from "@/lib/cardSync";
 import { KEYS, lsGet, lsSet, newId } from "@/lib/storage";
 import { loadDefaultLayout, loadSpeed, sameLayout, saveDefaultLayout, saveSpeed, type Layout, type Speed } from "@/lib/layout";
@@ -123,6 +123,20 @@ function mapNote(maps: MapSlot[], busy: boolean) {
   if (done.length > 1) return `Your ${done.length} solve maps are ready, one per exercise.`;
   const m = done[0].map!;
   return `Your solve map is ready: one method in ${m.steps.length} ${m.steps.length === 1 ? "step" : "steps"}${m.cases.length ? `, ${m.cases.length} special ${m.cases.length === 1 ? "case" : "cases"}` : ""}, ${m.parts.length} ${m.parts.length === 1 ? "part" : "parts"}.`;
+}
+
+// One physics exercise (a Notion task, or the attached material) to read and solve.
+// local: the exercise already split from Notion text; else Claude reads it with splitPrompt.
+interface PhysJob {
+  task: string;
+  exercise: string;
+  content: string; // the Notion page, sent with every request
+  note: string;
+  extra: string; // the line about photos or material
+  media: { images: { data: string; mediaType: string }[]; pagePhotos: string[] };
+  local: PhysExercise | null;
+  splitPrompt: string;
+  wholePrompt: string;
 }
 
 // The line under a finished physics solution, before it is opened.
@@ -584,39 +598,76 @@ export default function Opti() {
     lastSolve.current = { subject: s.code, task: o.label, taskId: o.taskId, text };
   }
 
-  // Physics Solve: Claude answers with a textbook-style solution (JSON) and a diagram, one
-  // per exercise, written side by side. Also kept as an ordinary Solve answer in Markdown,
-  // for Copy and the Notebook.
-  async function runPhys(s: Subject, o: { jobs: { task: string; exercise: string; prompt: string; media: object }[]; title: string; label: string; taskId: string | null }) {
+  // Physics Solve: Claude answers with a textbook-style solution (JSON) and a diagram.
+  // A big exercise is too much for one answer, so Opti first reads the material into its
+  // separate exercises and their parts (Notion text it splits itself; photos and material
+  // Claude reads quickly), then solves each exercise a few parts at a time, side by side,
+  // each piece in its own tab. Also kept as an ordinary Solve answer in Markdown, for Copy
+  // and the Notebook.
+  async function runPhys(s: Subject, o: { jobs: PhysJob[]; title: string; label: string; taskId: string | null }) {
     setWsOpen(true);
-    const many = o.jobs.length > 1;
-    let slots: PhysSlot[] = o.jobs.map((j) => ({ task: j.task, exercise: j.exercise, sol: null }));
-    patch({ phys: slots, view: "answer", status: many ? `Claude is solving ${o.jobs.length} exercises, one at a time side by side… this can take a minute or two.` : "Claude is solving the exercise and drawing the diagram… this can take a minute or two." });
+    type Row = { job: number; slot: PhysSlot };
+    let rows: Row[] = o.jobs.map((j, i) => ({ job: i, slot: { task: j.task, exercise: j.exercise, sol: null } }));
+    const show = () => patch({ phys: rows.map((r) => r.slot) });
+    patch({ phys: rows.map((r) => r.slot), view: "answer", status: "Reading the exercise and its parts…" });
     const ctl = new AbortController();
     ctlRef.current = ctl;
     const effort = speed === "fastest" ? "low" : speed === "thorough" ? "high" : "medium";
-    const set = (i: number, x: Partial<PhysSlot>) => {
-      slots = slots.map((v, k) => (k === i ? { ...v, ...x } : v));
-      patch({ phys: slots });
+    const ask = async (kind: "physsplit" | "physsolve", prompt: string, media: object) => {
+      const r = await fetch("/api/claude/json", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, prompt, ...media, effort }), signal: ctl.signal });
+      if (r.status === 401) location.replace("/login");
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new UiError(r.status === 504 ? "This took Claude too long. Try again, or switch Solve to Fastest in Settings." : claudeErr(j.code));
+      if (j.data?.error) throw new UiError(String(j.data.error));
+      return j.data as unknown;
     };
-    await Promise.all(o.jobs.map(async (job, i) => {
-      try {
-        const r = await fetch("/api/claude/json", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "physsolve", prompt: job.prompt, ...job.media, effort }), signal: ctl.signal });
-        if (r.status === 401) location.replace("/login");
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok) return set(i, { err: claudeErr(j.code) });
-        if (j.data?.error) return set(i, { err: String(j.data.error) });
-        const sol = cleanPhys(j.data);
-        set(i, sol ? { sol } : { err: "Claude couldn't solve this one. Try a clearer photo, or name the exercise in the box." });
-      } catch (e) {
-        if ((e as Error).name === "AbortError") throw e;
-        set(i, { err: "Something went wrong with this exercise. Try again." });
+    const fail = (e: unknown, what: string) => {
+      if ((e as Error).name === "AbortError") throw e;
+      return e instanceof UiError ? e.message : `Something went wrong with ${what}. Try again.`;
+    };
+
+    // 1. Each job as its exercises, each exercise as pieces of a few parts.
+    const pieces = await Promise.all(o.jobs.map(async (job) => {
+      let exs: PhysExercise[] = [];
+      if (job.local) exs = [job.local];
+      else {
+        try { exs = cleanSplit(await ask("physsplit", job.splitPrompt, job.media)); } catch (e) { fail(e, "reading the exercise"); }
       }
+      // Couldn't read it apart: solve it whole, as before.
+      if (!exs.length) return [{ task: job.task, exercise: job.exercise, prompt: job.wholePrompt }];
+      const several = exs.length > 1;
+      return exs.flatMap((ex) => {
+        const chunks = chunkParts(ex.parts);
+        const name = several && ex.label ? ex.label : job.task;
+        return chunks.map((only) => ({
+          task: chunks.length > 1 ? `${name} · ${only.map((p) => p.label.replace(/\)$/, "")).join(", ")}` : name,
+          exercise: [ex.condition, ...only.map((p) => `${p.label} ${p.text}`)].filter(Boolean).join("\n\n"),
+          prompt: physPartPrompt(s, job.content, job.note, ex, only) + job.extra,
+        }));
+      });
     }));
+    rows = pieces.flatMap((list, i) => list.map((x) => ({ job: i, slot: { task: x.task, exercise: x.exercise, sol: null } })));
+    const n = rows.length;
+    patch({ phys: rows.map((r) => r.slot), status: n > 1 ? `Claude is solving ${n} pieces side by side… this can take a minute or two.` : "Claude is solving the exercise and drawing the diagram… this can take a minute or two." });
+
+    // 2. Every piece solved at the same time.
+    const prompts = pieces.flat().map((x) => x.prompt);
+    await Promise.all(rows.map(async (row, i) => {
+      let x: Partial<PhysSlot>;
+      try {
+        const sol = cleanPhys(await ask("physsolve", prompts[i], o.jobs[row.job].media));
+        x = sol ? { sol } : { err: "Claude couldn't solve this one. Try a clearer photo, or name the exercise in the box." };
+      } catch (e) {
+        x = { err: fail(e, "this part") };
+      }
+      rows = rows.map((r, k) => (k === i ? { ...r, slot: { ...r.slot, ...x } } : r));
+      show();
+    }));
+    const slots = rows.map((r) => r.slot);
     const done = slots.filter((x) => x.sol);
     if (!done.length) return patch({ err: slots.find((x) => x.err)?.err || "No solution this time." });
     const text = physSlotsToMd(slots, s.lang !== "en");
-    const title = many ? o.title : o.title + " · " + done[0].sol!.title;
+    const title = slots.length > 1 ? o.title : o.title + " · " + done[0].sol!.title;
     patch({ text, title });
     saveResult({ subject: s.code, act: "solve", task: o.label, title, text, cards: null, phys: done });
     lastSolve.current = { subject: s.code, task: o.label, taskId: o.taskId, text };
@@ -752,9 +803,30 @@ export default function Opti() {
       const title = s.code + " · " + TITLES[act] + (many ? ` · ${chosen.length} tasks` : "");
       const extra = mat ? materialLine(mat.kind, mat.text, pics.length) : photoLine(pics.length ? (task ? "extra" : "attached") : figures.length ? "figures" : null);
       const media = { images: pics.map((p) => ({ data: p.data, mediaType: p.mediaType })), pagePhotos: figures };
-      if (act === "solve" && (usesMap(s) || usesPhys(s))) {
-        // A map (or a physics solution) per exercise, each sent only its own page and figures.
-        const prompt = usesMap(s) ? solveMapPrompt : physSolvePrompt;
+      if (act === "solve" && usesPhys(s)) {
+        // A physics solution per exercise, each sent only its own page and figures. Text from
+        // Notion is split into its parts here; photos and material are read by Claude first.
+        const job = (task: string, text: string, ctx: string, one: boolean, extra: string, m: typeof media): PhysJob => {
+          const body = splitExercise(text.replace(/^##[^\n]*\n/, ""));
+          const plain = !m.images.length && !mat;
+          return {
+            task, exercise: text, content: ctx, note: n, extra, media: m,
+            local: plain && text.trim() ? { label: "", condition: body.condition, parts: body.parts } : null,
+            splitPrompt: physSplitPrompt(s, ctx, n, one) + extra,
+            wholePrompt: physSolvePrompt(s, ctx, n, one) + extra,
+          };
+        };
+        const jobs = chosen.length > 1
+          ? chosen.map((t) => {
+              const b = blocks.find((x) => x.id === t.id)!;
+              const own = figures.filter((id) => id === t.id);
+              return job(t.title, b.md, b.md, true, photoLine(pics.length ? "extra" : own.length ? "figures" : null), { ...media, pagePhotos: own });
+            })
+          : [job(label, mat ? mat.text : content, content, !!task && !pics.length, extra, media)];
+        await runPhys(s, { jobs, title, label, taskId: task?.id || null });
+      } else if (act === "solve" && usesMap(s)) {
+        // A map per exercise, each sent only its own page and figures.
+        const prompt = solveMapPrompt;
         const jobs = chosen.length > 1
           ? chosen.map((t) => {
               const b = blocks.find((x) => x.id === t.id)!;
@@ -762,7 +834,7 @@ export default function Opti() {
               return { task: t.title, exercise: b.md, prompt: prompt(s, b.md, n, true) + photoLine(pics.length ? "extra" : own.length ? "figures" : null), media: { ...media, pagePhotos: own } };
             })
           : [{ task: label, exercise: mat ? mat.text : content, prompt: prompt(s, content, n, !!task && !pics.length) + extra, media }];
-        await (usesMap(s) ? runMap : runPhys)(s, { jobs, title, label, taskId: task?.id || null });
+        await runMap(s, { jobs, title, label, taskId: task?.id || null });
       } else if (act === "solve") {
         // The exercise is already in Notion: shown at once, no need to ask Claude for it.
         const known = task && !pics.length ? PART_HEAD.exercise + "\n" + content.replace(/^## /gm, "### ") : "";

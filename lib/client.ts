@@ -10,6 +10,7 @@ export const CLAUDE_COPY: Record<string, string> = {
   empty: "Claude returned nothing. Try again.",
   invalid_json: "Opti couldn't read Claude's answer. Try again.",
   prompt_too_large: "This is too much at once. Pick one task and try again.",
+  too_long: "Claude's answer got too long for one go. Try again, or solve fewer parts at once.",
   overloaded: "Claude is busy right now. Try again in a minute.",
 };
 export const claudeErr = (code?: string) => CLAUDE_COPY[code || ""] || "Something went wrong reaching Claude. Try again.";
