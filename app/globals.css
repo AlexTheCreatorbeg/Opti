@@ -1198,11 +1198,7 @@ kbd{font:600 11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid
   .psteps button{min-height:40px}
 }
 
-/* Subject panel: main features (homework & material) and extras, each under its own heading */
-.fgroup{display:flex;flex-direction:column;gap:14px}
-.fgroup+.fgroup{padding-top:20px;border-top:1px solid var(--line2)}
-.fhead h2{margin:0}
-.fhead .note{margin-top:2px}
+/* Subject panel: Solve is the one big button, the other features sit under it */
 .act.hero{min-height:0;padding:18px 20px;border-color:var(--accent);background:var(--sel)}
 .act.hero b{display:flex;align-items:center;gap:10px;width:100%;font-size:24px}
 .act.hero .go{margin-left:auto;color:var(--accent);font-size:22px}

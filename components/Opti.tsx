@@ -1157,7 +1157,7 @@ export default function Opti() {
   const nTick = taskSel.filter((id) => curTasks.some((t) => t.id === id)).length;
   const curHw = curTasks.filter((t) => t.assigned);
   const curExtra = curTasks.filter((t) => !t.assigned);
-  // Solve is the one main button; the other features sit under More tools.
+  // Solve is the one big button; the other features sit right under it.
   const curMore = cur ? FEATURES.filter((f) => f.key !== "solve" && cur.features.includes(f.key)) : [];
   const featureBtn = (key: Feature, hero?: boolean) => {
     const fi = featureInfo(key, mode);
@@ -1366,154 +1366,140 @@ export default function Opti() {
                 );
               })()}
 
-              <section className="fgroup" aria-labelledby="fgMain">
-                <div className="fhead">
-                  <h2 id="fgMain">{explore ? "Ask and learn" : "Homework"}</h2>
-                  <p className="note">{explore ? "Ask a question, then learn it step by step." : "Tick a task or attach a photo, then Solve it."}</p>
+              {explore ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <label className="lbl" htmlFor="note">What do you want to learn about {cur.name}?</label>
+                  <textarea
+                    className="field area"
+                    id="note"
+                    rows={3}
+                    style={{ minHeight: 96 }}
+                    placeholder="Ask anything: a concept, a skill, a question you've been wondering about. Add how deep you want to go."
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && cur.features.includes("solve")) { e.preventDefault(); runAction("solve"); } }}
+                  />
+                  {(() => {
+                    const past = [...new Set(sessions.filter((x) => x.subject === cur.code && x.task).sort((a, b) => b.start - a.start).map((x) => x.task))].slice(0, 6);
+                    return past.length > 0 && (
+                      <div className="ideas"><span className="note">Learned before:</span>{past.map((t) => <button key={t} type="button" className="fchip" onClick={() => setNote(t)}>{t.length > 48 ? t.slice(0, 48) + "…" : t}</button>)}</div>
+                    );
+                  })()}
                 </div>
-                {explore ? (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    <label className="lbl" htmlFor="note">What do you want to learn about {cur.name}?</label>
-                    <textarea
-                      className="field area"
-                      id="note"
-                      rows={3}
-                      style={{ minHeight: 96 }}
-                      placeholder="Ask anything: a concept, a skill, a question you've been wondering about. Add how deep you want to go."
-                      value={note}
-                      onChange={(e) => setNote(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && cur.features.includes("solve")) { e.preventDefault(); runAction("solve"); } }}
-                    />
-                    {(() => {
-                      const past = [...new Set(sessions.filter((x) => x.subject === cur.code && x.task).sort((a, b) => b.start - a.start).map((x) => x.task))].slice(0, 6);
-                      return past.length > 0 && (
-                        <div className="ideas"><span className="note">Learned before:</span>{past.map((t) => <button key={t} type="button" className="fchip" onClick={() => setNote(t)}>{t.length > 48 ? t.slice(0, 48) + "…" : t}</button>)}</div>
-                      );
-                    })()}
+              ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <div className="outhead">
+                  <span className="lbl" id="taskLbl">Tasks <span style={{ color: "var(--muted)", fontWeight: 400 }}>(tick one or more, up to {MAX_TICK})</span></span>
+                  <div className="actions">
+                    {openIds.length > 1 && <button className="linkbtn" type="button" onClick={() => setTaskSel(openIds)}>Tick unfinished</button>}
+                    {nTick > 0 && <button className="linkbtn" type="button" onClick={() => setTaskSel([])}>Clear</button>}
                   </div>
+                </div>
+                {curHw.length ? (
+                  <ul className="tasklist" aria-labelledby="taskLbl">
+                    {curHw.slice().reverse().map((t) => taskRow(t))}
+                  </ul>
                 ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <div className="outhead">
-                    <span className="lbl" id="taskLbl">Tasks <span style={{ color: "var(--muted)", fontWeight: 400 }}>(tick one or more, up to {MAX_TICK})</span></span>
-                    <div className="actions">
-                      {openIds.length > 1 && <button className="linkbtn" type="button" onClick={() => setTaskSel(openIds)}>Tick unfinished</button>}
-                      {nTick > 0 && <button className="linkbtn" type="button" onClick={() => setTaskSel([])}>Clear</button>}
-                    </div>
-                  </div>
-                  {curHw.length ? (
-                    <ul className="tasklist" aria-labelledby="taskLbl">
-                      {curHw.slice().reverse().map((t) => taskRow(t))}
-                    </ul>
-                  ) : (
-                    <p className="note">{curExtra.length ? "No homework set. Everything here is extra practice." : "No homework saved yet."}</p>
-                  )}
-                  {curExtra.length > 0 && (
-                    <details className="extra">
-                      <summary>Extra practice <span className="note" style={{ display: "inline" }}>({curExtra.length}, doesn&apos;t count toward your homework)</span></summary>
-                      <ul className="tasklist">
-                        {curExtra.slice().reverse().map((t) => taskRow(t))}
-                      </ul>
-                    </details>
-                  )}
-                  {tickNote && <p className="note">{tickNote}</p>}
-                  {curTasks.length > 0 && (
-                    <button className="linkbtn danger" type="button" style={{ alignSelf: "flex-start" }} disabled={clearing || busy} onClick={() => (clearArmed ? clearSubject(cur.code) : armClear())}>
-                      {clearing ? "Deleting…" : clearArmed ? `Tap again to delete all ${curTasks.length} ${cur.code} tasks` : `Delete all ${cur.code} tasks`}
-                    </button>
-                  )}
-                  {clearMsg && clearMsg.subject === cur.code && <div className={"msg " + (clearMsg.bad ? "bad" : "ok")} role="status">{clearMsg.text}</div>}
-                </div>
+                  <p className="note">{curExtra.length ? "No homework set. Everything here is extra practice." : "No homework saved yet."}</p>
                 )}
-
-                {cur.features.includes("solve") && featureBtn("solve", true)}
-
-                {!explore && <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <label className="lbl" htmlFor="note">Anything to add? <span style={{ color: "var(--muted)", fontWeight: 400 }}>(optional, e.g. &quot;only part b&quot; or &quot;explain simpler&quot;)</span></label>
-                  <input className="field" id="note" type="text" autoComplete="off" value={note} onChange={(e) => setNote(e.target.value)} />
-                </div>}
-
-                <div className="photos">
-                  <input ref={attachRef} type="file" accept="image/*" multiple hidden onChange={(e) => attachPhotos(e.target.files)} />
-                  <input ref={scanRef} type="file" accept="image/*" multiple hidden onChange={(e) => scanHomework({ files: e.target.files }, "panel")} />
-                  <div className="photobtns">
-                    <button className="btn ghost sm" type="button" disabled={busy || !!scan?.busy || photos.length >= 6} onClick={() => attachRef.current?.click()}>Attach photo</button>
-                    {!explore && <button className="btn ghost sm" type="button" disabled={!!scan?.busy} onClick={() => scanRef.current?.click()}>{scan?.busy ? "Saving…" : "Save homework from photo"}</button>}
-                  </div>
-                  <p className="note">{explore ? "Attach a photo of something you want explained, like a page, a diagram or your notes." : <>Attach a photo to Solve, make a Conspect or make Flashcards straight from it. Save homework from photo reads the exercises and adds them to {cur.code} in Notion.</>}</p>
-                  {photos.length > 0 && (
-                    <ul className="thumbs" aria-label="Attached photos">
-                      {photos.map((p, i) => (
-                        <li key={i}>
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={p.preview} alt={`Attached photo ${i + 1}`} />
-                          <button type="button" aria-label={`Remove photo ${i + 1}`} onClick={() => setPhotos((list) => list.filter((_, k) => k !== i))}>×</button>
-                        </li>
-                      ))}
+                {curExtra.length > 0 && (
+                  <details className="extra">
+                    <summary>Extra practice <span className="note" style={{ display: "inline" }}>({curExtra.length}, doesn&apos;t count toward your homework)</span></summary>
+                    <ul className="tasklist">
+                      {curExtra.slice().reverse().map((t) => taskRow(t))}
                     </ul>
-                  )}
-                  {photoErr && <div className="msg bad" role="alert">{photoErr}</div>}
-                  {scan && scan.from === "panel" && (scan.subject === cur.code || scan.subject == null) && (
-                    <div className={"msg " + (scan.bad ? "bad" : scan.busy ? "" : "ok")} role="status">
-                      {scan.busy && <span className="spin" aria-hidden="true" />} {scan.text}
-                    </div>
-                  )}
-                </div>
-              </section>
-
-              {(curMore.length > 0 || poemsOn(cur) || cur.code === "ENG") && (
-                <section className="fgroup extras" aria-labelledby="fgMore">
-                  <div className="fhead">
-                    <h2 id="fgMore">More tools</h2>
-                    <p className="note">Revise the topic or practise other skills for {cur.name}.</p>
-                  </div>
-                  {(curMore.length > 0 || poemsOn(cur)) && (
-                    <div className={"acts" + ((curMore.length + (poemsOn(cur) ? 1 : 0)) % 2 ? "" : " two")}>
-                      {curMore.map((f) => featureBtn(f.key))}
-                      {poemsOn(cur) && <button className="act" type="button" onClick={() => setPoemAdd(cur.code)}><b>Poem</b><small>Add a poem (eilėraštis) from text or a photo, then learn it by heart stanza by stanza</small></button>}
-                    </div>
-                  )}
-                  {poemsOn(cur) && <button className="linkbtn" type="button" style={{ alignSelf: "flex-start" }} onClick={() => goTab("poems")}>Open my poems</button>}
-
-                  {cur.code === "ENG" && (
-                    <div
-                      className={"engtools" + (dragOn ? " drag" : "")}
-                      onDragOver={(e) => { e.preventDefault(); setDragOn(true); }}
-                      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOn(false); }}
-                      onDrop={(e) => { e.preventDefault(); setDragOn(false); takeMaterial(Array.from(e.dataTransfer.files || []), e.dataTransfer.getData("text/plain")); }}
-                    >
-                      <div>
-                        <h3>English tools</h3>
-                        <p className="note">Paste English material below, or drop a page photo or a .txt file on this box. Photos also count from Attached photos.</p>
-                      </div>
-                      <textarea
-                        className="field area"
-                        aria-label="English material"
-                        placeholder="Paste a text, article or exam reading here…"
-                        value={material}
-                        maxLength={MAX_MATERIAL}
-                        onChange={(e) => setMaterial(e.target.value)}
-                        onPaste={(e) => {
-                          const imgs = Array.from(e.clipboardData.files || []).filter((f) => f.type.startsWith("image/"));
-                          if (imgs.length) { e.preventDefault(); takeMaterial(imgs, ""); }
-                        }}
-                      />
-                      {(material || photos.length > 0) && (
-                        <p className="note">
-                          Using {material ? `${material.trim().split(/\s+/).length} words of text` : ""}{material && photos.length ? " and " : ""}{photos.length ? `${photos.length} ${photos.length === 1 ? "photo" : "photos"}` : ""}.{" "}
-                          {material && <button className="linkbtn" type="button" onClick={() => setMaterial("")}>Clear text</button>}
-                        </p>
-                      )}
-                      <div className="acts two">
-                        <button className="act" type="button" disabled={busy} onClick={() => runEnglish("vocab")}><b>Extract vocab</b><small>The hard words in your material with meanings, Lithuanian translations and examples. Then make flashcards.</small></button>
-                        <button className="act" type="button" disabled={busy} onClick={() => runEnglish("reading")}>
-                          <b>Custom reading</b>
-                          <small>{material.trim() || photos.length ? "A new reading like your material, with tasks and answers" : "No material: a reading about a real story from the web, with tasks and answers"}</small>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </section>
+                  </details>
+                )}
+                {tickNote && <p className="note">{tickNote}</p>}
+                {curTasks.length > 0 && (
+                  <button className="linkbtn danger" type="button" style={{ alignSelf: "flex-start" }} disabled={clearing || busy} onClick={() => (clearArmed ? clearSubject(cur.code) : armClear())}>
+                    {clearing ? "Deleting…" : clearArmed ? `Tap again to delete all ${curTasks.length} ${cur.code} tasks` : `Delete all ${cur.code} tasks`}
+                  </button>
+                )}
+                {clearMsg && clearMsg.subject === cur.code && <div className={"msg " + (clearMsg.bad ? "bad" : "ok")} role="status">{clearMsg.text}</div>}
+              </div>
               )}
+
+              {cur.features.includes("solve") && featureBtn("solve", true)}
+
+              {(curMore.length > 0 || poemsOn(cur)) && (
+                <div className={"acts" + ((curMore.length + (poemsOn(cur) ? 1 : 0)) % 2 ? "" : " two")}>
+                  {curMore.map((f) => featureBtn(f.key))}
+                  {poemsOn(cur) && <button className="act" type="button" onClick={() => setPoemAdd(cur.code)}><b>Poem</b><small>Add a poem (eilėraštis) from text or a photo, then learn it by heart stanza by stanza</small></button>}
+                </div>
+              )}
+              {poemsOn(cur) && <button className="linkbtn" type="button" style={{ alignSelf: "flex-start" }} onClick={() => goTab("poems")}>Open my poems</button>}
+
+              {cur.code === "ENG" && (
+                <div
+                  className={"engtools" + (dragOn ? " drag" : "")}
+                  onDragOver={(e) => { e.preventDefault(); setDragOn(true); }}
+                  onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOn(false); }}
+                  onDrop={(e) => { e.preventDefault(); setDragOn(false); takeMaterial(Array.from(e.dataTransfer.files || []), e.dataTransfer.getData("text/plain")); }}
+                >
+                  <div>
+                    <h3>English tools</h3>
+                    <p className="note">Paste English material below, or drop a page photo or a .txt file on this box. Photos also count from Attached photos.</p>
+                  </div>
+                  <textarea
+                    className="field area"
+                    aria-label="English material"
+                    placeholder="Paste a text, article or exam reading here…"
+                    value={material}
+                    maxLength={MAX_MATERIAL}
+                    onChange={(e) => setMaterial(e.target.value)}
+                    onPaste={(e) => {
+                      const imgs = Array.from(e.clipboardData.files || []).filter((f) => f.type.startsWith("image/"));
+                      if (imgs.length) { e.preventDefault(); takeMaterial(imgs, ""); }
+                    }}
+                  />
+                  {(material || photos.length > 0) && (
+                    <p className="note">
+                      Using {material ? `${material.trim().split(/\s+/).length} words of text` : ""}{material && photos.length ? " and " : ""}{photos.length ? `${photos.length} ${photos.length === 1 ? "photo" : "photos"}` : ""}.{" "}
+                      {material && <button className="linkbtn" type="button" onClick={() => setMaterial("")}>Clear text</button>}
+                    </p>
+                  )}
+                  <div className="acts two">
+                    <button className="act" type="button" disabled={busy} onClick={() => runEnglish("vocab")}><b>Extract vocab</b><small>The hard words in your material with meanings, Lithuanian translations and examples. Then make flashcards.</small></button>
+                    <button className="act" type="button" disabled={busy} onClick={() => runEnglish("reading")}>
+                      <b>Custom reading</b>
+                      <small>{material.trim() || photos.length ? "A new reading like your material, with tasks and answers" : "No material: a reading about a real story from the web, with tasks and answers"}</small>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!explore && <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <label className="lbl" htmlFor="note">Anything to add? <span style={{ color: "var(--muted)", fontWeight: 400 }}>(optional, e.g. &quot;only part b&quot; or &quot;explain simpler&quot;)</span></label>
+                <input className="field" id="note" type="text" autoComplete="off" value={note} onChange={(e) => setNote(e.target.value)} />
+              </div>}
+
+              <div className="photos">
+                <input ref={attachRef} type="file" accept="image/*" multiple hidden onChange={(e) => attachPhotos(e.target.files)} />
+                <input ref={scanRef} type="file" accept="image/*" multiple hidden onChange={(e) => scanHomework({ files: e.target.files }, "panel")} />
+                <div className="photobtns">
+                  <button className="btn ghost sm" type="button" disabled={busy || !!scan?.busy || photos.length >= 6} onClick={() => attachRef.current?.click()}>Attach photo</button>
+                  {!explore && <button className="btn ghost sm" type="button" disabled={!!scan?.busy} onClick={() => scanRef.current?.click()}>{scan?.busy ? "Saving…" : "Save homework from photo"}</button>}
+                </div>
+                <p className="note">{explore ? "Attach a photo of something you want explained, like a page, a diagram or your notes." : <>Attach a photo to Solve, make a Conspect or make Flashcards straight from it. Save homework from photo reads the exercises and adds them to {cur.code} in Notion.</>}</p>
+                {photos.length > 0 && (
+                  <ul className="thumbs" aria-label="Attached photos">
+                    {photos.map((p, i) => (
+                      <li key={i}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={p.preview} alt={`Attached photo ${i + 1}`} />
+                        <button type="button" aria-label={`Remove photo ${i + 1}`} onClick={() => setPhotos((list) => list.filter((_, k) => k !== i))}>×</button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {photoErr && <div className="msg bad" role="alert">{photoErr}</div>}
+                {scan && scan.from === "panel" && (scan.subject === cur.code || scan.subject == null) && (
+                  <div className={"msg " + (scan.bad ? "bad" : scan.busy ? "" : "ok")} role="status">
+                    {scan.busy && <span className="spin" aria-hidden="true" />} {scan.text}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
