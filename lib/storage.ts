@@ -23,6 +23,7 @@ export const KEYS = {
   buried: "opti-buried", // cards hidden until tomorrow
   cardType: "opti-card-type", // the card type last picked in Add cards
   hint: "opti-card-hint", // the hint style for synonym cards
+  poems: "opti-poems", // poems learned by heart, until Notion answers
 } as const;
 
 export function lsGet<T>(k: string, d: T): T {

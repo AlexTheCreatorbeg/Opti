@@ -24,6 +24,7 @@ import Homework from "./Homework";
 import Notebook from "./Notebook";
 import PhotoTasks, { type PhotoPick } from "./PhotoTasks";
 import PinnedExercise, { fitPin, newPin, type Pin } from "./PinnedExercise";
+import Poems from "./Poems";
 import Prose from "./Prose";
 import Settings from "./Settings";
 import Revise, { type RevView } from "./Revise";
@@ -82,8 +83,8 @@ const TAB_ICON: Record<Tab, React.ReactNode> = {
   // a notebook with a spine and lines
   notes: <><path d="M6 3.5h11.5a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H6z" /><path d="M6 3.5v17M4 7.5h4M4 12h4M4 16.5h4M10.5 8h5.5M10.5 11.5h5.5" /></>,
 };
-const HASH: Record<string, Tab> = { "#settings": "settings", "#home": "home", "#dashboard": "home", "#subjects": "subjects", "#timetable": "timetable", "#homework": "stats", "#progress": "stats", "#notebook": "notes", "#revise": "revise", "#tests": "revise", "#flashcards": "revise", "#cards": "revise" };
-const HASH_REV: Record<string, RevView> = { "#tests": "tests", "#flashcards": "cards", "#cards": "cards" };
+const HASH: Record<string, Tab> = { "#settings": "settings", "#home": "home", "#dashboard": "home", "#subjects": "subjects", "#timetable": "timetable", "#homework": "stats", "#progress": "stats", "#notebook": "notes", "#revise": "revise", "#tests": "revise", "#flashcards": "revise", "#cards": "revise", "#poems": "revise" };
+const HASH_REV: Record<string, RevView> = { "#tests": "tests", "#flashcards": "cards", "#cards": "cards", "#poems": "poems" };
 
 const SETUP_MSG = "Opti needs its keys. Add ANTHROPIC_API_KEY and NOTION_TOKEN to .env.local (see .env.example), then restart the dev server.";
 const MATERIAL_LABEL: Record<MaterialKind, string> = { homework: "Homework from photo", material: "Study material" };
@@ -204,7 +205,7 @@ export default function Opti() {
   const [tests, setTests] = useState<TestRow[] | null>(null);
   const [testsErr, setTestsErr] = useState("");
   const [openTest, setOpenTest] = useState<string | null>(null); // the test open on the Revise tab
-  const [revView, setRevView] = useState<RevView>(init.rev); // Tests or Flashcards on the Revise tab
+  const [revView, setRevView] = useState<RevView>(init.rev); // Tests, Flashcards or Poems on the Revise tab
   const [deckStart, setDeckStart] = useState<{ deck: string; study: boolean } | null>(null); // a deck Flashcards opens on
   const [events, setEvents] = useState<EventRow[] | null>(null); // school events on the Calendar tab
   const [eventsErr, setEventsErr] = useState("");
@@ -299,11 +300,11 @@ export default function Opti() {
     const keep = current && findSubject(subjects, current) && subjectMode(findSubject(subjects, current)!) === m;
     if (!keep) { setCurrent(null); setTaskSel([]); setPhotos([]); setNote(""); }
   }
-  // Opens a tab. "tests" and "cards" are the two halves of the Revise tab.
+  // Opens a tab. "tests", "cards" and "poems" are the parts of the Revise tab.
   function goTab(t: Tab | RevView) {
     setDeckStart(null);
     setCalDay(null);
-    if (t === "tests" || t === "cards") { setRevView(t); setTab("revise"); }
+    if (t === "tests" || t === "cards" || t === "poems") { setRevView(t); setTab("revise"); }
     else setTab(t);
   }
   function openTestTab(id: string) {
@@ -1416,6 +1417,14 @@ export default function Opti() {
                 })}
               </div>
 
+              {!explore && cur.kind === "lt" && (
+                <button type="button" className="resume" onClick={() => goTab("poems")}>
+                  <span className="swatch" style={{ background: cur.color }} />
+                  <span className="txt"><small>Eilėraščiai</small><b>Learn a poem by heart</b></span>
+                  <span className="go" aria-hidden="true">→</span>
+                </button>
+              )}
+
               {cur.code === "ENG" && (
                 <div
                   className={"engtools" + (dragOn ? " drag" : "")}
@@ -1709,6 +1718,7 @@ export default function Opti() {
               onOpenTest={openTestTab}
             />
           }
+          poems={<Poems subjects={schoolSubjects} notionOk={!svc || svc.notion} claudeOk={!!svc?.claude} onEvents={(f) => setEvents((cur) => f(cur || []))} />}
         />
       )}
       {tab === "notes" && (

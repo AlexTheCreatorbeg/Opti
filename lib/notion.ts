@@ -2,6 +2,7 @@ import "server-only";
 import { mdToBlocks, type NBlock } from "./md2notion";
 import type { Feature, Mode, Subject, SubjectCode, SubjectKind } from "./subjects";
 import type { CardFields, CardState, FlashCard } from "./srs";
+import { NEW_PROGRESS, joinPoem, splitPoem, type Poem, type PoemFields, type PoemProgress, type StanzaHelp } from "./poems";
 import { EVENT_KINDS, type EventKind, type EventRow, type NoteKind, type NoteRow, type TaskRow, type TaskStatus, type TestRow } from "./types";
 
 // Reads a Notion page through the official REST API and turns its blocks into
@@ -164,6 +165,12 @@ const txt = (p?: Prop) => {
 };
 const sel = (p?: Prop) => (p?.select as { name?: string } | null | undefined)?.name || "";
 const plainRt = (s: string) => [{ type: "text", text: { content: s.slice(0, 1900) } }];
+// Long text split over several pieces: Notion takes at most 2000 characters in one.
+const longRt = (s: string) => {
+  const out = [];
+  for (let i = 0; i < Math.min(s.length, 38000); i += 1900) out.push({ type: "text", text: { content: s.slice(i, i + 1900) } });
+  return out;
+};
 
 async function queryAll(db: string, body: Record<string, unknown>): Promise<PageObj[]> {
   const out: PageObj[] = [];
@@ -627,6 +634,98 @@ export async function updateEvent(id: string, e: EventFields): Promise<EventRow>
   return toEvent(p);
 }
 
+// ---------- Poems database (poems learned by heart) ----------
+// One row per poem: its text, Claude's hints and how far the student has got, kept as
+// JSON so every device picks up where the last one stopped.
+
+let poemsDb: string | null | undefined; // undefined: not looked for yet; null: not made yet
+
+async function findPoemsDb(): Promise<string | null> {
+  if (poemsDb !== undefined) return poemsDb;
+  const kids = await children(await optiPageId());
+  const hit = kids.find((b) => b.type === "child_database" && (b.child_database as { title?: string })?.title === "Poems");
+  return (poemsDb = hit ? hit.id : null);
+}
+
+async function makePoemsDb(): Promise<string> {
+  const found = await findPoemsDb();
+  if (found) return found;
+  const db = await call("/databases", "POST", {
+    parent: { type: "page_id", page_id: await optiPageId() },
+    title: [{ type: "text", text: { content: "Poems" } }],
+    is_inline: true,
+    properties: {
+      Title: { title: {} },
+      Author: { rich_text: {} },
+      Subject: { select: { options: [] } },
+      "Recite on": { date: {} },
+      Learned: { rich_text: {} },
+      Text: { rich_text: {} },
+      About: { rich_text: {} },
+      Hints: { rich_text: {} },
+      Progress: { rich_text: {} },
+    },
+  });
+  return (poemsDb = db.id as string);
+}
+
+function parse<T>(s: string, d: T): T {
+  try {
+    return s.trim() ? (JSON.parse(s) as T) : d;
+  } catch {
+    return d;
+  }
+}
+
+const toPoem = (p: PageObj): Poem => {
+  const stanzas = splitPoem(txt(p.properties.Text));
+  const prog = { ...NEW_PROGRESS, ...parse<Partial<PoemProgress>>(txt(p.properties.Progress), {}) };
+  return {
+    id: p.id,
+    url: p.url,
+    subject: (sel(p.properties.Subject) || "LT") as SubjectCode,
+    title: txt(p.properties.Title).trim(),
+    author: txt(p.properties.Author).trim(),
+    stanzas,
+    about: txt(p.properties.About).trim(),
+    help: parse<StanzaHelp[]>(txt(p.properties.Hints), []),
+    by: (p.properties["Recite on"]?.date as { start?: string } | null | undefined)?.start?.slice(0, 10) || null,
+    prog: { ...prog, learned: prog.learned.filter((i) => i < stanzas.length) },
+    created: Date.parse(p.created_time),
+  };
+};
+
+// The Learned column is for reading in Notion: "3 / 5".
+const poemProps = (x: PoemFields, stanzas?: number) => ({
+  ...(x.title !== undefined ? { Title: { title: plainRt(x.title) } } : {}),
+  ...(x.author !== undefined ? { Author: { rich_text: plainRt(x.author) } } : {}),
+  ...(x.subject !== undefined ? { Subject: { select: { name: x.subject } } } : {}),
+  ...(x.by !== undefined ? { "Recite on": { date: x.by ? { start: x.by } : null } } : {}),
+  ...(x.stanzas !== undefined ? { Text: { rich_text: longRt(joinPoem(x.stanzas)) } } : {}),
+  ...(x.about !== undefined ? { About: { rich_text: longRt(x.about) } } : {}),
+  ...(x.help !== undefined ? { Hints: { rich_text: longRt(JSON.stringify(x.help)) } } : {}),
+  ...(x.prog !== undefined ? { Progress: { rich_text: longRt(JSON.stringify(x.prog)) } } : {}),
+  ...(x.prog !== undefined && stanzas ? { Learned: { rich_text: plainRt(`${x.prog.learned.length} / ${stanzas}`) } } : {}),
+});
+
+// Newest first. None yet when the database isn't there.
+export async function listPoems(): Promise<Poem[]> {
+  const db = await findPoemsDb();
+  if (!db) return [];
+  const rows = await queryAll(db, { sorts: [{ timestamp: "created_time", direction: "descending" }] });
+  return rows.map(toPoem).filter((x) => x.stanzas.length);
+}
+
+export async function createPoem(x: PoemFields & { stanzas: string[][] }): Promise<Poem> {
+  const p = (await call("/pages", "POST", { parent: { database_id: await makePoemsDb() }, properties: poemProps({ subject: "LT", prog: NEW_PROGRESS, ...x }, x.stanzas.length) })) as unknown as PageObj;
+  return toPoem(p);
+}
+
+export async function updatePoem(id: string, x: PoemFields & { count?: number }): Promise<Poem> {
+  const p = (await call(`/pages/${id}`, "PATCH", { properties: poemProps(x, x.stanzas?.length || x.count) })) as unknown as PageObj;
+  return toPoem(p);
+}
+
 // ---------- Flashcards database (Anki-style decks) ----------
 // One row per card: the text, its deck and its spaced-repetition schedule, so every
 // device studies the same cards.
@@ -683,12 +782,6 @@ async function cardsDbReady(): Promise<string> {
   return db;
 }
 
-// Long text split over several pieces: Notion takes at most 2000 characters in one.
-const longRt = (s: string) => {
-  const out = [];
-  for (let i = 0; i < Math.min(s.length, 38000); i += 1900) out.push({ type: "text", text: { content: s.slice(i, i + 1900) } });
-  return out;
-};
 const num = (p?: Prop) => (typeof p?.number === "number" ? (p.number as number) : 0);
 const dateMs = (p?: Prop) => {
   const s = (p?.date as { start?: string } | null | undefined)?.start;
