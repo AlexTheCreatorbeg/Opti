@@ -10,6 +10,7 @@ export const CLAUDE_COPY: Record<string, string> = {
   empty: "Claude returned nothing. Try again.",
   invalid_json: "Opti couldn't read Claude's answer. Try again.",
   prompt_too_large: "This is too much at once. Pick one task and try again.",
+  schema: "Opti asked Claude for an answer shape it can't build. This is Opti's bug, not your task: tell Claude in the OPTI project.",
   too_long: "Claude's answer got too long for one go. Try again, or solve fewer parts at once.",
   overloaded: "Claude is busy right now. Try again in a minute.",
 };

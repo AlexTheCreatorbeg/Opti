@@ -258,7 +258,7 @@ Use the symbols of the Lithuanian textbook: $s$ or $\\Delta x$ (poslinkis/kelias
 6. **"solution"**: the full solution of every part in the textbook format. "given" and "find" cover all parts together. "axis": the coordinate axis choice, or "" when direction plays no role. "steps": in order; "part" the part's id ("a") or "" for shared steps; "text" one short sentence saying what you do and why; "tex" the one formula line for that step (general formula, rearranged formula, or numbers with units = result). "answer" every part's answer with units.
 7. **"diagram"** – ALWAYS draw. "caption" one sentence (like "2.5.6 pav."). The app draws it from numbers, so choose simple coordinates:
    - "scheme": a sketch of the situation like the textbook picture. Use the real positions in metres where they fit (or simple relative units). "xLabel"/"yLabel": the axis names in LaTeX with dollar signs, e.g. "$x$, m" or "$y$, m"; "" for an axis you don't need (vertical motion: only "yLabel"). "bodies": each body or stage at its start (and end, if it helps) with a short "label" ("$v_0=0$", "kamuoliukas"). "vectors": the arrows on a body: "body" its id, "label" "$\\vec{v}$", "$\\vec{a}$", "$\\vec{g}$", "$\\vec{F}$"…, "angle" in degrees (0 = right, 90 = up, 180 = left, 270 = down), "size" 0.5–2 (relative length). "spans": distances and heights with their label ("$h=7$ m", "$\\Delta x=1215$ m"). "lines": the ground, a slope, a road (label may be "").
-   - "graph": the motion's graph: $x(t)$, $v(t)$ or both bodies on one graph; for a non-motion topic, the main dependency (e.g. $I(U)$, $F(x)$). "xLabel"/"yLabel" e.g. "$t$, s" and "$v$, m/s". "lines": one per body or stage, each with 8–20 points along the curve calculated from the formulas (straight lines need only their end points), and a short "label" ("1 kūnas", "$v_1(t)$"). "marks": the important points (meeting point, the answer, stopping moment) with a label. If no graph makes sense, return empty "lines" and "marks", but then the scheme must not be empty.
+   - "graph": the motion's graph: $x(t)$, $v(t)$ or both bodies on one graph; for a non-motion topic, the main dependency (e.g. $I(U)$, $F(x)$). "xLabel"/"yLabel" e.g. "$t$, s" and "$v$, m/s". "lines": one per body or stage, each with 6–12 points along the curve calculated from the formulas (straight lines need only their end points), and a short "label" ("1 kūnas", "$v_1(t)$"). "marks": the important points (meeting point, the answer, stopping moment) with a label. If no graph makes sense, return empty "lines" and "marks", but then the scheme must not be empty.
 8. **Check yourself.** Recalculate every number, check every unit (the result's unit must come out of the units you substituted), and that the diagram's numbers match the solution. Round like the textbook (2–3 significant figures) and write "≈" as $\\approx$ when you round.
 
 ## If something is wrong with the input
@@ -293,6 +293,12 @@ export function physSolvePrompt(s: Subject, content: string, n: string, one: boo
     ? "\n\nSolve ONLY the exercise above. If the page shows other exercises too, ignore them."
     : "\n\nWork on the LATEST task: the last task on the page, unless the student's instruction names a different one. Solve only that one exercise.";
   return PHYS_SOLVE_RULES.replace(/LANG/g, s.lang === "en" ? "English" : "Lithuanian") + subjectNote(s) + pageBlock(s, content) + which + noteLine(n);
+}
+
+// A physics solution is written as three answers at the same time (lib/physSolve.ts
+// PHYS_SECTIONS); each request is told which part is its own.
+export function physSectionLine(what: string) {
+  return `\n\nTHIS REQUEST WRITES ONLY ${what}. The other fields are written by separate requests at the same time, so your JSON has only the keys of your schema. Use the textbook's usual symbols and the same reading of the exercise, so the pieces fit together. Keep it short: every sentence must help the student.`;
 }
 
 // Reads the material into separate exercises and their parts, without solving anything,
