@@ -1,7 +1,7 @@
 import { claude, errorCode, hasClaudeKey, MODEL } from "@/lib/claude";
 import { photoContent, type UserContent } from "@/lib/photoContent";
 import { TIMETABLE_PROMPT } from "@/lib/prompts";
-import { PHYS_SOLVE_SCHEMA } from "@/lib/physSolve";
+import { PHYS_SOLVE_SCHEMA, PHYS_SPLIT_SCHEMA } from "@/lib/physSolve";
 import { SOLVE_MAP_SCHEMA } from "@/lib/solveMap";
 
 // Vercel's free plan stops a request after 300 s (its maximum); long Claude answers need all of it.
@@ -203,13 +203,14 @@ export async function POST(req: Request) {
   const b = (await req.json().catch(() => ({}))) as { kind?: string; prompt?: string; image?: string; mediaType?: string; images?: unknown; pagePhotos?: unknown; effort?: string };
   // Solve Map and Physics Solve follow Solve's speed setting; naming notes is quick; everything else thinks at "medium".
   const solve = b.kind === "solvemap" || b.kind === "physsolve";
-  const effort = solve && (b.effort === "low" || b.effort === "high") ? b.effort : b.kind === "names" ? "low" : "medium";
+  // Reading a physics exercise into its parts (physsplit) is quick too.
+  const effort = solve && (b.effort === "low" || b.effort === "high") ? b.effort : b.kind === "names" || b.kind === "physsplit" ? "low" : "medium";
 
   let content: UserContent;
-  let schema: (typeof SCHEMAS)[keyof typeof SCHEMAS] | typeof SOLVE_MAP_SCHEMA | typeof PHYS_SOLVE_SCHEMA;
-  if (solve && typeof b.prompt === "string") {
+  let schema: (typeof SCHEMAS)[keyof typeof SCHEMAS] | typeof SOLVE_MAP_SCHEMA | typeof PHYS_SOLVE_SCHEMA | typeof PHYS_SPLIT_SCHEMA;
+  if ((solve || b.kind === "physsplit") && typeof b.prompt === "string") {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
-    schema = b.kind === "solvemap" ? SOLVE_MAP_SCHEMA : PHYS_SOLVE_SCHEMA;
+    schema = b.kind === "solvemap" ? SOLVE_MAP_SCHEMA : b.kind === "physsplit" ? PHYS_SPLIT_SCHEMA : PHYS_SOLVE_SCHEMA;
   } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "words" || b.kind === "vocab" || b.kind === "topics" || b.kind === "theory" || b.kind === "names" || b.kind === "poem" || b.kind === "poemhelp") && typeof b.prompt === "string") {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     schema = SCHEMAS[b.kind];
@@ -228,7 +229,7 @@ export async function POST(req: Request) {
     const msg = await claude().beta.messages.stream(
       {
         model: MODEL,
-        max_tokens: solve ? 32000 : 16000,
+        max_tokens: solve ? 64000 : 16000,
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
         output_config: { effort, format: { type: "json_schema", schema } },
@@ -237,6 +238,8 @@ export async function POST(req: Request) {
       { signal: req.signal },
     ).finalMessage();
     if (msg.stop_reason === "refusal") return Response.json({ code: "refused" }, { status: 422 });
+    // Cut off before the JSON closed: the answer was too long for one request.
+    if (msg.stop_reason === "max_tokens") return Response.json({ code: "too_long" }, { status: 502 });
     const text = msg.content.map((c) => (c.type === "text" ? c.text : "")).join("");
     if (!text.trim()) return Response.json({ code: "empty" }, { status: 502 });
     try {

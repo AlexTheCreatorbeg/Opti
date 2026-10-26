@@ -172,7 +172,43 @@ export function cleanPhys(x: unknown): PhysSolution | null {
   };
 }
 
-// One solution per exercise, like the maths Solve Map. sol is null while Claude writes it.
+// ---------- Reading a big exercise first, so it can be solved in small pieces ----------
+// A long exercise in one request can be too much for Claude to answer in time. So Opti
+// first reads the material into its separate exercises and their parts (a small, quick
+// answer), then solves every exercise a few parts at a time, side by side.
+
+export interface PhysExercise { label: string; condition: string; parts: { label: string; text: string }[] }
+
+export const PHYS_SPLIT_SCHEMA = {
+  type: "object",
+  properties: {
+    exercises: arr({ label: str, condition: str, parts: arr({ label: str, text: str }) }),
+  },
+  required: ["exercises"],
+  additionalProperties: false,
+} as const;
+
+export function cleanSplit(x: unknown): PhysExercise[] {
+  return recs(rec(x).exercises)
+    .map((e) => ({
+      label: s(e.label),
+      condition: s(e.condition),
+      parts: recs(e.parts).map((p, i) => ({ label: (s(p.label) || String.fromCharCode(97 + i)).replace(/\)?$/, ")"), text: s(p.text) })).filter((p) => p.text),
+    }))
+    .filter((e) => e.condition || e.parts.length);
+}
+
+// How many parts one request solves. Two keep each answer short enough to finish quickly.
+export const PARTS_PER_SOLVE = 2;
+export function chunkParts<T>(parts: T[]): T[][] {
+  if (!parts.length) return [[]];
+  const out: T[][] = [];
+  for (let i = 0; i < parts.length; i += PARTS_PER_SOLVE) out.push(parts.slice(i, i + PARTS_PER_SOLVE));
+  return out;
+}
+
+// One solution per exercise (or per few parts of a big one), like the maths Solve Map.
+// sol is null while Claude writes it.
 export interface PhysSlot { task: string; exercise?: string; sol: PhysSolution | null; err?: string }
 
 export function cleanPhysSlots(x: unknown, task: string): PhysSlot[] {

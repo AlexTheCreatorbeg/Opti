@@ -295,6 +295,31 @@ export function physSolvePrompt(s: Subject, content: string, n: string, one: boo
   return PHYS_SOLVE_RULES.replace(/LANG/g, s.lang === "en" ? "English" : "Lithuanian") + subjectNote(s) + pageBlock(s, content) + which + noteLine(n);
 }
 
+// Reads the material into separate exercises and their parts, without solving anything,
+// so a big exercise can be solved a few parts at a time (see runPhys in Opti.tsx).
+export function physSplitPrompt(s: Subject, content: string, n: string, one: boolean) {
+  const which = one
+    ? "Read ONLY the exercise in the page above (one exercise; ignore any others)."
+    : "Read the exercise(s) to work on: the material the student attached, or else the LATEST task on the page, unless the student's instruction names a different one. If the material holds several separate exercises (numbered 1., 2., 37., or clearly separated tasks), return each of them.";
+  return `You read physics homework for Opti, a study app for a Lithuanian high-school student. Do NOT solve anything. ${which}
+
+For each exercise return:
+- "label": its number or name as printed ("37", "2 uždavinys"), or "" if none.
+- "condition": the shared text before its parts, exactly as written, numbers and units in LaTeX inside single dollar signs ($7$ m, $270$ km/h). Every backslash doubled (JSON).
+- "parts": every sub-question (a), b), c)… or 1), 2)…, or separate questions in the text), in order: "label" like "a)", "text" exactly as written, in LaTeX the same way. An exercise with one question and no sub-parts has an empty "parts".
+Copy faithfully; never shorten or merge parts.` + subjectNote(s) + pageBlock(s, content) + noteLine(n);
+}
+
+// Solves only some parts of an exercise that was read already (see physSplitPrompt).
+export function physPartPrompt(s: Subject, content: string, n: string, ex: { label: string; condition: string; parts: { label: string; text: string }[] }, only: { label: string; text: string }[]) {
+  const all = [ex.condition, ...ex.parts.map((p) => `${p.label} ${p.text}`)].filter(Boolean).join("\n");
+  const which = only.length && only.length < ex.parts.length
+    ? `\n\nSolve ONLY part${only.length > 1 ? "s" : ""} ${only.map((p) => p.label).join(", ")} of this exercise. The other parts are solved separately: leave them out of "parts", the steps, "find" and the answer, but keep "exercise" as the whole condition. The simple example, the formulas, the quantities and the diagram are about these parts only.`
+    : "\n\nSolve this whole exercise.";
+  return PHYS_SOLVE_RULES.replace(/LANG/g, s.lang === "en" ? "English" : "Lithuanian") + subjectNote(s) + pageBlock(s, content) +
+    `\n\nThe exercise${ex.label ? " " + ex.label : ""}, already read for you (trust this text; use the photos only for figures, tables and values it leaves out):\n<exercise>\n${all}\n</exercise>` + which + noteLine(n);
+}
+
 export function learnPartPrompt(s: Subject, ask: string, part: SolvePart) {
   return learnPrompt(s, ask) + onlyPart(part, 1);
 }
