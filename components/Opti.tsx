@@ -1161,7 +1161,7 @@ export default function Opti() {
   const curMore = cur ? FEATURES.filter((f) => f.key !== "solve" && cur.features.includes(f.key)) : [];
   const featureBtn = (key: Feature, hero?: boolean) => {
     const fi = featureInfo(key, mode);
-    return <button key={key} className={"act" + (hero ? " hero" : "")} type="button" disabled={busy || (explore && !note.trim() && !photos.length)} onClick={() => runAction(key)}><b>{fi.name}{hero && <span className="go" aria-hidden="true">→</span>}</b><small>{fi.desc}</small></button>;
+    return <button key={key} className={"act" + (hero ? " hero" : "")} type="button" disabled={busy || (explore && !note.trim() && !photos.length)} onClick={() => runAction(key)}>{hero && <span className="tag">Main feature</span>}<b>{fi.name}{hero && <span className="go" aria-hidden="true">→</span>}</b><small>{fi.desc}</small></button>;
   };
   const openIds = curHw.filter((t) => t.status !== "Done").map((t) => t.id).slice(-MAX_TICK);
   const tickNote = nTick

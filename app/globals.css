@@ -1203,3 +1203,5 @@ kbd{font:600 11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid
 .act.hero b{display:flex;align-items:center;gap:10px;width:100%;font-size:24px}
 .act.hero .go{margin-left:auto;color:var(--accent);font-size:22px}
 .act.hero small{font-size:14px}
+.act.hero .tag{position:absolute;top:-9px;left:16px;z-index:1;padding:0 8px;background:var(--panel);color:var(--accent);font-size:11px;font-weight:700;letter-spacing:.08em;line-height:18px;text-transform:uppercase}
+.act.hero{margin-top:6px}
