@@ -19,6 +19,7 @@ import { elapsed, type Active, type Card, type Note, type NoteRow, type Offer, t
 import AddHomework, { type AddInput } from "./AddHomework";
 import { SaveToDeck } from "./CardSheets";
 import Dashboard from "./Dashboard";
+import DevLog from "./DevLog";
 import Flashcards from "./Flashcards";
 import Homework from "./Homework";
 import Notebook from "./Notebook";
@@ -1206,6 +1207,7 @@ export default function Opti() {
 
   return (
     <div className="wrap">
+      <DevLog notionOk={!svc || svc.notion} />
       <nav className="siderail" aria-label="Opti">
         <div className="railtabs" role="tablist" aria-label="Dashboard" aria-orientation="vertical" ref={tabsRef} onKeyDown={onTabsKey}>
           {TABS.map(([k, id, label]) => (

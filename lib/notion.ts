@@ -3,6 +3,7 @@ import { mdToBlocks, type NBlock } from "./md2notion";
 import type { Feature, Mode, Subject, SubjectCode, SubjectKind } from "./subjects";
 import type { CardFields, CardState, FlashCard } from "./srs";
 import { NEW_PROGRESS, joinPoem, splitPoem, type Poem, type PoemFields, type PoemProgress, type StanzaHelp } from "./poems";
+import { DEV_KINDS, DEV_STATUSES, type DevFields, type DevItem, type DevKind, type DevStatus } from "./devlog";
 import { EVENT_KINDS, type EventKind, type EventRow, type NoteKind, type NoteRow, type TaskRow, type TaskStatus, type TestRow } from "./types";
 
 // Reads a Notion page through the official REST API and turns its blocks into
@@ -845,4 +846,75 @@ export async function createCard(c: CardFields & { front: string; deck: string }
 export async function updateCard(id: string, c: CardFields) {
   if (c.answer !== undefined) await cardsDbReady();
   await call(`/pages/${id}`, "PATCH", { properties: cardProps(c) });
+}
+
+// ---------- Dev log database (Opti's own to-do list) ----------
+// Future features, ideas and fixes for Opti itself. Made in OPTI the first time.
+
+let devDb: string | null | undefined; // undefined: not looked for yet; null: not made yet
+
+async function findDevDb(): Promise<string | null> {
+  if (devDb !== undefined) return devDb;
+  const kids = await children(await optiPageId());
+  const hit = kids.find((b) => b.type === "child_database" && (b.child_database as { title?: string })?.title === "Dev log");
+  return (devDb = hit ? hit.id : null);
+}
+
+async function makeDevDb(): Promise<string> {
+  const found = await findDevDb();
+  if (found) return found;
+  const db = await call("/databases", "POST", {
+    parent: { type: "page_id", page_id: await optiPageId() },
+    title: [{ type: "text", text: { content: "Dev log" } }],
+    is_inline: true,
+    properties: {
+      Title: { title: {} },
+      Type: { select: { options: DEV_KINDS.map((name) => ({ name })) } },
+      Status: { select: { options: DEV_STATUSES.map((name) => ({ name })) } },
+      Note: { rich_text: {} },
+      "Done on": { date: {} },
+    },
+  });
+  return (devDb = db.id as string);
+}
+
+const toDev = (p: PageObj): DevItem => {
+  const kind = sel(p.properties.Type) as DevKind;
+  const status = sel(p.properties.Status) as DevStatus;
+  return {
+    id: p.id,
+    url: p.url,
+    title: txt(p.properties.Title).trim(),
+    kind: DEV_KINDS.includes(kind) ? kind : "Feature",
+    status: DEV_STATUSES.includes(status) ? status : "To do",
+    note: txt(p.properties.Note).trim(),
+    done: (p.properties["Done on"]?.date as { start?: string } | null | undefined)?.start?.slice(0, 10) || null,
+    created: Date.parse(p.created_time),
+  };
+};
+
+const devProps = (x: DevFields) => ({
+  ...(x.title !== undefined ? { Title: { title: plainRt(x.title) } } : {}),
+  ...(x.kind !== undefined ? { Type: { select: { name: x.kind } } } : {}),
+  ...(x.status !== undefined ? { Status: { select: { name: x.status } } } : {}),
+  ...(x.note !== undefined ? { Note: { rich_text: longRt(x.note) } } : {}),
+  ...(x.done !== undefined ? { "Done on": { date: x.done ? { start: x.done } : null } } : {}),
+});
+
+// Newest first. None yet when the database isn't there.
+export async function listDev(): Promise<DevItem[]> {
+  const db = await findDevDb();
+  if (!db) return [];
+  const rows = await queryAll(db, { sorts: [{ timestamp: "created_time", direction: "descending" }] });
+  return rows.map(toDev).filter((x) => x.title);
+}
+
+export async function createDev(x: DevFields & { title: string }): Promise<DevItem> {
+  const p = (await call("/pages", "POST", { parent: { database_id: await makeDevDb() }, properties: devProps({ kind: "Feature", status: "To do", ...x }) })) as unknown as PageObj;
+  return toDev(p);
+}
+
+export async function updateDev(id: string, x: DevFields): Promise<DevItem> {
+  const p = (await call(`/pages/${id}`, "PATCH", { properties: devProps(x) })) as unknown as PageObj;
+  return toDev(p);
 }

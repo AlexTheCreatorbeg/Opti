@@ -1205,3 +1205,79 @@ kbd{font:600 11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid
 .act.hero small{font-size:14px}
 .act.hero .tag{position:absolute;top:-9px;left:16px;z-index:1;padding:0 8px;background:var(--panel);color:var(--accent);font-size:11px;font-weight:700;letter-spacing:.08em;line-height:18px;text-transform:uppercase}
 .act.hero{margin-top:6px}
+
+/* ---------- Dev log: a line above the whole site, and its side panel ---------- */
+/* Its own plain grey look, so it reads as a tool on top of Opti, not part of it. */
+.devzone{--bg:#0B0B0C;--panel:#141416;--panel2:#1C1C1F;--line:#2A2A2E;--line2:#3A3A40;--fg:#E8E8EA;--muted:#9A9AA2;--accent:#7EE2A8;--accent-ink:#06170D;--sel:#16241C;--deep-line:#2F5A40;--fill:#7EE2A8;--glow:none;--ok:#7EE2A8;--ok-bg:#16241C;--warn:#F2B85B;--warn-bg:#2A2416}
+.devstrip{position:fixed;top:0;left:0;right:0;z-index:45;height:34px;display:flex;align-items:center;gap:14px;padding:0 12px;background:#0B0B0C;border-bottom:1px solid #2A2A2E;color:var(--muted);font:500 12px var(--mono)}
+.devstrip button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+.devtag{flex:none;display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px!important;border-radius:5px;background:var(--panel2)!important;color:var(--accent)!important;letter-spacing:.08em}
+.devtag svg{width:14px;height:14px}
+.devtag:hover,.devtag[aria-expanded="true"]{background:var(--sel)!important}
+.devstat{flex:none;white-space:nowrap}
+.devstat b{color:var(--fg);font-weight:600}
+.devstat b.fixn{color:var(--warn)}
+.devstat i{font-style:normal;color:var(--line2);margin:0 2px}
+.devnow{flex:1;min-width:0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--fg)!important}
+.devnow:hover{text-decoration:underline;text-decoration-color:var(--line2)}
+.devnow i{font-style:normal;color:var(--muted)}
+.devnowlab{color:var(--muted)}
+.devquick{flex:0 1 380px;display:flex;align-items:center;height:24px;border:1px solid var(--line);border-radius:5px;background:var(--panel);overflow:hidden}
+.devquick:focus-within{border-color:var(--deep-line)}
+.devquick select,.devquick input{height:100%;border:0;background:transparent;color:var(--fg);font:inherit;outline:none}
+.devquick select{flex:none;padding:0 6px;border-right:1px solid var(--line);color:var(--accent);cursor:pointer}
+.devquick select option{background:#141416;color:#E8E8EA}
+.devquick input{flex:1;min-width:0;padding:0 8px}
+.devquick input::placeholder{color:#6A6A72}
+/* The line takes the top 34px, so the page and its rail start below it. */
+@media (min-width:761px){
+  body:has(.devstrip){padding-top:calc(34px + env(safe-area-inset-top,0px))}
+  body:has(.devstrip) .siderail{top:34px}
+  body:has(.devstrip) .timer{top:34px}
+  body:has(.devstrip) .fkbulk{top:42px}
+}
+@media (max-width:760px){.devstrip{display:none}}
+@media (max-width:980px){.devquick{flex-basis:260px}}
+.devover{justify-content:flex-end;align-items:stretch;padding:0}
+.devlog{width:100%;max-width:520px;height:100dvh;overflow-y:auto;background:var(--panel);border-left:1px solid var(--line);padding:calc(20px + env(safe-area-inset-top,0px)) 20px calc(24px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:16px;box-shadow:-20px 0 60px rgba(0,0,0,.6)}
+.devlog h1{margin:0;font-family:var(--mono);font-size:22px;letter-spacing:.04em}
+.devlog .outhead{align-items:flex-start;flex-wrap:nowrap}
+.devlog .x{flex:none;width:36px;height:36px;border-radius:50%;border:0;background:var(--panel2);color:var(--fg);font:600 20px/1 var(--body);cursor:pointer}
+.devadd{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg)}
+.devaddrow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.devlog .seg button{display:inline-flex;align-items:center;gap:7px}
+.devdot{width:8px;height:8px;border-radius:50%;flex:none}
+.devdot.kfeat{background:var(--accent)} .devdot.kidea{background:#B9A8FF} .devdot.kfix{background:var(--warn)}
+.pill.kfeat{background:var(--sel);color:var(--accent)} .pill.kidea{background:#1D1733;color:#B9A8FF} .pill.kfix{background:var(--warn-bg);color:var(--warn)}
+.pill.doing{background:var(--ok-bg);color:var(--ok)}
+.devfilters{display:flex;gap:8px;flex-wrap:wrap}
+.devfilters small{font-weight:700;color:var(--fg)}
+.devgroups{display:flex;flex-direction:column;gap:18px}
+.devgroups>.note{display:flex;align-items:center;gap:10px}
+.devempty{padding:22px 16px;border:1px dashed var(--line);border-radius:12px;text-align:center;justify-content:center}
+.devgroup{display:flex;flex-direction:column;gap:8px}
+.devgh{display:flex;align-items:center;gap:8px;margin:0;font:600 13px var(--body);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.devgh small{font-size:12px;color:var(--fg);letter-spacing:0}
+.devgh.linkish{background:none;border:0;padding:0;min-height:32px;cursor:pointer;align-self:flex-start}
+.devlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.devitem{border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.devitem.s1{border-color:var(--deep-line)}
+.devitem.on{border-color:var(--accent);background:var(--sel)}
+.devitem.s2 .devtext b{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--line2)}
+.devrow{display:flex;align-items:flex-start;gap:10px;padding:10px 12px}
+.devcheck{flex:none;display:grid;place-items:center;width:26px;height:26px;margin-top:2px;border-radius:50%;border:2px solid var(--line2);background:transparent;color:var(--accent-ink);cursor:pointer}
+.devcheck:hover{border-color:var(--accent)}
+.devcheck[aria-checked="true"]{border-color:transparent;background:var(--ok)}
+.devtext{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;padding:2px 0;border:0;background:none;color:var(--fg);font:inherit;text-align:left;cursor:pointer}
+.devtext b{font-weight:600;overflow-wrap:anywhere}
+.devtext .meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:12px;color:var(--muted)}
+.devnote{flex-basis:100%;order:-1;font-size:13px;white-space:pre-wrap;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.devstart{flex:none;margin-top:2px}
+.devedit{display:flex;flex-direction:column;gap:10px;padding:0 12px 12px 48px}
+.devedit textarea.field.area{min-height:90px}
+.devbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.devbar .grow{flex:1}
+@media (max-width:760px){
+  .devlog{max-width:none;border-left:0;padding-inline:16px}
+  .devedit{padding-left:12px}
+}
