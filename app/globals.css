@@ -273,7 +273,7 @@ body:has(.siderail){padding-left:calc(84px + 16px)}
 /* English tools: material box, Extract vocab list */
 .engtools{display:flex;flex-direction:column;gap:12px;padding:16px;border:1px dashed var(--line);border-radius:14px}
 .engtools.drag{border-color:var(--accent);background:var(--sel)}
-.engtools h2{margin:0}
+.engtools h3{margin:0;font:700 17px var(--display)}
 textarea.field.area{min-height:140px;padding:10px 12px;resize:vertical;line-height:1.5}
 .acts.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 .vlist{margin:0;padding:0 0 0 28px;display:flex;flex-direction:column;gap:12px}
@@ -1197,3 +1197,15 @@ kbd{font:600 11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid
   .psteps span{display:none}
   .psteps button{min-height:40px}
 }
+
+/* Subject panel: main features (homework & material) and extras, each under its own heading */
+.fgroup{display:flex;flex-direction:column;gap:14px}
+.fgroup+.fgroup{padding-top:20px;border-top:1px solid var(--line2)}
+.fhead h2{margin:0}
+.fhead .note{margin-top:2px}
+.act.hero{min-height:0;padding:18px 20px;border-color:var(--accent);background:var(--sel)}
+.act.hero b{display:flex;align-items:center;gap:10px;width:100%;font-size:24px}
+.act.hero .go{margin-left:auto;color:var(--accent);font-size:22px}
+.act.hero small{font-size:14px}
+.acts.one{grid-template-columns:minmax(0,1fr)}
+.extras .acts,.extras>.act{background:transparent}
