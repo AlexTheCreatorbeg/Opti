@@ -1207,5 +1207,3 @@ kbd{font:600 11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid
 .act.hero b{display:flex;align-items:center;gap:10px;width:100%;font-size:24px}
 .act.hero .go{margin-left:auto;color:var(--accent);font-size:22px}
 .act.hero small{font-size:14px}
-.acts.one{grid-template-columns:minmax(0,1fr)}
-.extras .acts,.extras>.act{background:transparent}

@@ -1157,6 +1157,12 @@ export default function Opti() {
   const nTick = taskSel.filter((id) => curTasks.some((t) => t.id === id)).length;
   const curHw = curTasks.filter((t) => t.assigned);
   const curExtra = curTasks.filter((t) => !t.assigned);
+  // Solve is the one main button; the other features sit under More tools.
+  const curMore = cur ? FEATURES.filter((f) => f.key !== "solve" && cur.features.includes(f.key)) : [];
+  const featureBtn = (key: Feature, hero?: boolean) => {
+    const fi = featureInfo(key, mode);
+    return <button key={key} className={"act" + (hero ? " hero" : "")} type="button" disabled={busy || (explore && !note.trim() && !photos.length)} onClick={() => runAction(key)}><b>{fi.name}{hero && <span className="go" aria-hidden="true">→</span>}</b><small>{fi.desc}</small></button>;
+  };
   const openIds = curHw.filter((t) => t.status !== "Done").map((t) => t.id).slice(-MAX_TICK);
   const tickNote = nTick
     ? `${nTick} ticked. Solve works through ${nTick === 1 ? "it" : "all of them"} in one answer.`
@@ -1362,8 +1368,8 @@ export default function Opti() {
 
               <section className="fgroup" aria-labelledby="fgMain">
                 <div className="fhead">
-                  <h2 id="fgMain">{explore ? "Ask and learn" : "Homework & material"}</h2>
-                  <p className="note">{explore ? "Ask a question, then learn it, revise it or turn it into flashcards." : "Solve your homework first. Conspect and Flashcards turn the same task or photo into material to revise."}</p>
+                  <h2 id="fgMain">{explore ? "Ask and learn" : "Homework"}</h2>
+                  <p className="note">{explore ? "Ask a question, then learn it step by step." : "Tick a task or attach a photo, then Solve it."}</p>
                 </div>
                 {explore ? (
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -1419,19 +1425,7 @@ export default function Opti() {
                 </div>
                 )}
 
-                {(() => {
-                  const act = (key: Feature, hero?: boolean) => {
-                    const fi = featureInfo(key, mode);
-                    return <button key={key} className={"act" + (hero ? " hero" : "")} type="button" disabled={busy || (explore && !note.trim() && !photos.length)} onClick={() => runAction(key)}><b>{fi.name}{hero && <span className="go" aria-hidden="true">→</span>}</b><small>{fi.desc}</small></button>;
-                  };
-                  const rest = FEATURES.filter((f) => f.key !== "solve" && cur.features.includes(f.key));
-                  return (
-                    <>
-                      {cur.features.includes("solve") && act("solve", true)}
-                      {rest.length > 0 && <div className={"acts" + (rest.length < 2 ? " one" : " two")}>{rest.map((f) => act(f.key))}</div>}
-                    </>
-                  );
-                })()}
+                {cur.features.includes("solve") && featureBtn("solve", true)}
 
                 {!explore && <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   <label className="lbl" htmlFor="note">Anything to add? <span style={{ color: "var(--muted)", fontWeight: 400 }}>(optional, e.g. &quot;only part b&quot; or &quot;explain simpler&quot;)</span></label>
@@ -1466,18 +1460,19 @@ export default function Opti() {
                 </div>
               </section>
 
-              {(poemsOn(cur) || cur.code === "ENG") && (
+              {(curMore.length > 0 || poemsOn(cur) || cur.code === "ENG") && (
                 <section className="fgroup extras" aria-labelledby="fgMore">
                   <div className="fhead">
-                    <h2 id="fgMore">Beyond homework</h2>
-                    <p className="note">Skills to build for {cur.name} outside the daily tasks.</p>
+                    <h2 id="fgMore">More tools</h2>
+                    <p className="note">Revise the topic or practise other skills for {cur.name}.</p>
                   </div>
-                  {poemsOn(cur) && (
-                    <div className="acts one">
-                      <button className="act" type="button" onClick={() => setPoemAdd(cur.code)}><b>Poem</b><small>Add a poem (eilėraštis) from text or a photo, then learn it by heart stanza by stanza</small></button>
-                      <button className="linkbtn" type="button" style={{ justifySelf: "start" }} onClick={() => goTab("poems")}>Open my poems</button>
+                  {(curMore.length > 0 || poemsOn(cur)) && (
+                    <div className={"acts" + ((curMore.length + (poemsOn(cur) ? 1 : 0)) % 2 ? "" : " two")}>
+                      {curMore.map((f) => featureBtn(f.key))}
+                      {poemsOn(cur) && <button className="act" type="button" onClick={() => setPoemAdd(cur.code)}><b>Poem</b><small>Add a poem (eilėraštis) from text or a photo, then learn it by heart stanza by stanza</small></button>}
                     </div>
                   )}
+                  {poemsOn(cur) && <button className="linkbtn" type="button" style={{ alignSelf: "flex-start" }} onClick={() => goTab("poems")}>Open my poems</button>}
 
                   {cur.code === "ENG" && (
                     <div
