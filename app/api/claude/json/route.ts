@@ -127,6 +127,35 @@ const SCHEMAS = {
     required: ["topics"],
     additionalProperties: false,
   },
+  poem: {
+    type: "object",
+    properties: {
+      title: { type: "string" },
+      author: { type: "string" },
+      stanzas: { type: "array", items: { type: "array", items: { type: "string" } } },
+    },
+    required: ["title", "author", "stanzas"],
+    additionalProperties: false,
+  },
+  poemhelp: {
+    type: "object",
+    properties: {
+      title: { type: "string" },
+      author: { type: "string" },
+      about: { type: "string" },
+      help: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: { gist: { type: "string" }, picture: { type: "string" } },
+          required: ["gist", "picture"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["title", "author", "about", "help"],
+    additionalProperties: false,
+  },
   timetable: {
     type: "object",
     properties: {
@@ -167,7 +196,8 @@ const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"] as co
 type ImageType = (typeof IMAGE_TYPES)[number];
 
 // One JSON answer: flashcards, an English word list, homework grouped into topics, a theory
-// note from material or names for notes from a prompt, or a timetable from a photo.
+// note from material or names for notes from a prompt, a poem read off photos or memory
+// hints for one, or a timetable from a photo.
 export async function POST(req: Request) {
   if (!hasClaudeKey()) return Response.json({ code: "no_key" }, { status: 503 });
   const b = (await req.json().catch(() => ({}))) as { kind?: string; prompt?: string; image?: string; mediaType?: string; images?: unknown; pagePhotos?: unknown; effort?: string };
@@ -180,7 +210,7 @@ export async function POST(req: Request) {
   if (solve && typeof b.prompt === "string") {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     schema = b.kind === "solvemap" ? SOLVE_MAP_SCHEMA : PHYS_SOLVE_SCHEMA;
-  } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "words" || b.kind === "vocab" || b.kind === "topics" || b.kind === "theory" || b.kind === "names") && typeof b.prompt === "string") {
+  } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "words" || b.kind === "vocab" || b.kind === "topics" || b.kind === "theory" || b.kind === "names" || b.kind === "poem" || b.kind === "poemhelp") && typeof b.prompt === "string") {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     schema = SCHEMAS[b.kind];
   } else if (b.kind === "timetable" && typeof b.image === "string" && IMAGE_TYPES.includes(b.mediaType as ImageType)) {
