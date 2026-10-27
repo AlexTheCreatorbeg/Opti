@@ -88,6 +88,39 @@ export const PHYS_SOLVE_SCHEMA = {
   additionalProperties: false,
 } as const;
 
+// One answer with everything was too big a JSON shape for Claude (and slow), so a
+// physics solution is written as four smaller answers at the same time, each with
+// its own part of the schema, and joined in the browser (see runPhys in Opti.tsx).
+export type PhysSection = "core" | "work" | "scheme" | "graph";
+const D = PHYS_SOLVE_SCHEMA.properties.diagram.properties;
+const SECTION_PROPS: Record<PhysSection, Record<string, unknown>> = {
+  core: pick(["title", "exercise", "parts", "example", "formulas"]),
+  work: pick(["quantities", "solution"]),
+  scheme: { diagram: obj({ caption: D.caption, scheme: D.scheme }) },
+  graph: { diagram: obj({ graph: D.graph }) },
+};
+function pick(keys: (keyof typeof PHYS_SOLVE_SCHEMA.properties)[]) {
+  return Object.fromEntries(keys.map((k) => [k, PHYS_SOLVE_SCHEMA.properties[k]]));
+}
+export const PHYS_SECTIONS: Record<PhysSection, string> = {
+  core: '"title", "exercise", "parts" (with their answers), the simple "example" and the "formulas"',
+  work: 'the "quantities" lesson and the full "solution"',
+  scheme: 'the diagram\'s "caption" and "scheme" (the sketch of the situation); work out the numbers it needs yourself',
+  graph: 'the diagram\'s "graph"; work out the numbers it needs yourself. If no graph makes sense, return empty "lines" and "marks"',
+};
+export const physSchema = (sec: PhysSection) => ({
+  type: "object",
+  properties: { error: PHYS_SOLVE_SCHEMA.properties.error, ...SECTION_PROPS[sec] },
+  required: ["error", ...Object.keys(SECTION_PROPS[sec])],
+  additionalProperties: false,
+});
+// The sections' answers as one solution object (the diagram comes in two halves).
+export function joinSections(parts: Record<string, unknown>[]) {
+  const out: Record<string, unknown> = {};
+  for (const p of parts) for (const [k, v] of Object.entries(p)) out[k] = k === "diagram" ? { ...(out.diagram as object), ...(v as object) } : v;
+  return out;
+}
+
 type Rec = Record<string, unknown>;
 const s = (x: unknown) => (typeof x === "string" ? x.trim() : "");
 const n = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null);

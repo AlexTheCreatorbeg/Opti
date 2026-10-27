@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CLAUDE_COPY, UiError, claudeErr, getJson, readStream } from "@/lib/client";
 import { photoError, readPhoto } from "@/lib/photos";
-import { READING_TOPICS, cardsPrompt, physPartPrompt, physSolvePrompt, physSplitPrompt, conspectPrompt, exploreCardsPrompt, exploreConspectPrompt, extractTheory, learnPartPrompt, learnPrompt, materialLine, photoLine, solveMapPrompt, solvePartPrompt, readingPrompt, solvePrompt, vocabPrompt, type MaterialKind } from "@/lib/prompts";
+import { READING_TOPICS, cardsPrompt, physPartPrompt, physSectionLine, physSolvePrompt, physSplitPrompt, conspectPrompt, exploreCardsPrompt, exploreConspectPrompt, extractTheory, learnPartPrompt, learnPrompt, materialLine, photoLine, solveMapPrompt, solvePartPrompt, readingPrompt, solvePrompt, vocabPrompt, type MaterialKind } from "@/lib/prompts";
 import { cleanMap, cleanSlots, mapsToMd, splitExercise, type MapSlot } from "@/lib/solveMap";
-import { chunkParts, cleanPhys, cleanPhysSlots, cleanSplit, physSlotsToMd, type PhysExercise, type PhysSlot } from "@/lib/physSolve";
+import { PHYS_SECTIONS, chunkParts, cleanPhys, joinSections, cleanPhysSlots, cleanSplit, physSlotsToMd, type PhysExercise, type PhysSlot } from "@/lib/physSolve";
 import { loadCache } from "@/lib/cardSync";
 import { KEYS, lsGet, lsSet, newId } from "@/lib/storage";
 import { loadDefaultLayout, loadSpeed, sameLayout, saveDefaultLayout, saveSpeed, type Layout, type Speed } from "@/lib/layout";
@@ -613,8 +613,8 @@ export default function Opti() {
     const ctl = new AbortController();
     ctlRef.current = ctl;
     const effort = speed === "fastest" ? "low" : speed === "thorough" ? "high" : "medium";
-    const ask = async (kind: "physsplit" | "physsolve", prompt: string, media: object) => {
-      const r = await fetch("/api/claude/json", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, prompt, ...media, effort }), signal: ctl.signal });
+    const ask = async (kind: "physsplit" | "physsolve", prompt: string, media: object, section?: string) => {
+      const r = await fetch("/api/claude/json", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, section, prompt, ...media, effort }), signal: ctl.signal });
       if (r.status === 401) location.replace("/login");
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new UiError(r.status === 504 ? "This took Claude too long. Try again, or switch Solve to Fastest in Settings." : claudeErr(j.code));
@@ -655,7 +655,13 @@ export default function Opti() {
     await Promise.all(rows.map(async (row, i) => {
       let x: Partial<PhysSlot>;
       try {
-        const sol = cleanPhys(await ask("physsolve", prompts[i], o.jobs[row.job].media));
+        // Four smaller answers at once (example and formulas, quantities and solution, the
+        // sketch, the graph), joined. Only the solution is needed; the rest show when they come.
+        const secs = Object.entries(PHYS_SECTIONS);
+        const got = await Promise.allSettled(secs.map(([sec, what]) => ask("physsolve", prompts[i] + physSectionLine(what), o.jobs[row.job].media, sec)));
+        const work = got[secs.findIndex(([k]) => k === "work")];
+        if (work.status === "rejected") throw work.reason;
+        const sol = cleanPhys(joinSections(got.flatMap((g) => (g.status === "fulfilled" ? [g.value as Record<string, unknown>] : []))));
         x = sol ? { sol } : { err: "Claude couldn't solve this one. Try a clearer photo, or name the exercise in the box." };
       } catch (e) {
         x = { err: fail(e, "this part") };
