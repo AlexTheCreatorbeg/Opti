@@ -3,7 +3,7 @@ import { mdToBlocks, type NBlock } from "./md2notion";
 import type { Feature, Mode, Subject, SubjectCode, SubjectKind } from "./subjects";
 import type { CardFields, CardState, FlashCard } from "./srs";
 import { NEW_PROGRESS, joinPoem, splitPoem, type Poem, type PoemFields, type PoemProgress, type StanzaHelp } from "./poems";
-import { DEV_KINDS, DEV_STATUSES, type DevFields, type DevItem, type DevKind, type DevStatus } from "./devlog";
+import { DEV_KINDS, DEV_STATUSES, MAX_SHOTS, type DevFields, type DevItem, type DevKind, type DevShot, type DevStatus } from "./devlog";
 import { EVENT_KINDS, type EventKind, type EventRow, type NoteKind, type NoteRow, type TaskRow, type TaskStatus, type TestRow } from "./types";
 
 // Reads a Notion page through the official REST API and turns its blocks into
@@ -873,10 +873,26 @@ async function makeDevDb(): Promise<string> {
       Status: { select: { options: DEV_STATUSES.map((name) => ({ name })) } },
       Note: { rich_text: {} },
       "Done on": { date: {} },
+      Shots: { files: {} },
     },
   });
+  shotsReady = true;
   return (devDb = db.id as string);
 }
+
+// Dev log databases made before screenshots get their Shots column once.
+let shotsReady = false;
+async function devDbWithShots(): Promise<string> {
+  const db = await makeDevDb();
+  if (!shotsReady) {
+    await call(`/databases/${db}`, "PATCH", { properties: { Shots: { files: {} } } });
+    shotsReady = true;
+  }
+  return db;
+}
+
+type FileVal = { name: string; type: string; file?: { url: string }; external?: { url: string } };
+const devFiles = (p: PageObj) => ((p.properties.Shots?.files as FileVal[] | undefined) || []).filter((f) => f.file?.url || f.external?.url);
 
 const toDev = (p: PageObj): DevItem => {
   const kind = sel(p.properties.Type) as DevKind;
@@ -889,9 +905,35 @@ const toDev = (p: PageObj): DevItem => {
     status: DEV_STATUSES.includes(status) ? status : "To do",
     note: txt(p.properties.Note).trim(),
     done: (p.properties["Done on"]?.date as { start?: string } | null | undefined)?.start?.slice(0, 10) || null,
+    shots: devFiles(p).map((f): DevShot => ({ name: f.name, url: (f.file?.url || f.external?.url) as string })),
     created: Date.parse(p.created_time),
   };
 };
+
+// Files already on the page, passed back as they are so Notion keeps them.
+const keepFiles = (list: FileVal[]) => list.map((f) => (f.file ? { name: f.name, type: "file", file: { url: f.file.url } } : { name: f.name, type: "external", external: { url: f.external!.url } }));
+
+// Adds one screenshot to an entry: uploaded to Notion, then put in its Shots column.
+export async function addDevShot(id: string, data: Buffer, mediaType: string, name: string): Promise<DevItem> {
+  await devDbWithShots();
+  const page = (await call(`/pages/${id}`)) as unknown as PageObj;
+  const have = devFiles(page);
+  if (have.length >= MAX_SHOTS) throw new NotionError("upstream", `An entry holds at most ${MAX_SHOTS} screenshots.`);
+  const upload = await uploadImage(data, mediaType, name);
+  const files = [...keepFiles(have), { name, type: "file_upload", file_upload: { id: upload } }];
+  const p = (await call(`/pages/${id}`, "PATCH", { properties: { Shots: { files } } })) as unknown as PageObj;
+  return toDev(p);
+}
+
+// Takes one screenshot off an entry. null when the list changed meanwhile (name no longer at that place).
+export async function removeDevShot(id: string, index: number, name: string): Promise<DevItem | null> {
+  const page = (await call(`/pages/${id}`)) as unknown as PageObj;
+  const have = devFiles(page);
+  if (have[index]?.name !== name) return null;
+  const files = keepFiles(have.filter((_, i) => i !== index));
+  const p = (await call(`/pages/${id}`, "PATCH", { properties: { Shots: { files } } })) as unknown as PageObj;
+  return toDev(p);
+}
 
 const devProps = (x: DevFields) => ({
   ...(x.title !== undefined ? { Title: { title: plainRt(x.title) } } : {}),

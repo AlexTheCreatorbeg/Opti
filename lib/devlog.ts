@@ -6,6 +6,17 @@ export type DevKind = (typeof DEV_KINDS)[number];
 export const DEV_STATUSES = ["To do", "Doing", "Done"] as const;
 export type DevStatus = (typeof DEV_STATUSES)[number];
 
+// A screenshot on an entry. Notion's links stop working after an hour, so they're read
+// fresh each time the log opens. up: still uploading, under this tag (url is the browser's own preview).
+export interface DevShot {
+  name: string;
+  url: string;
+  up?: string;
+}
+
+// At most this many screenshots on one entry.
+export const MAX_SHOTS = 10;
+
 export interface DevItem {
   id: string;
   url: string;
@@ -14,6 +25,7 @@ export interface DevItem {
   status: DevStatus;
   note: string;
   done: string | null; // the day it was marked done
+  shots: DevShot[];
   created: number;
 }
 
