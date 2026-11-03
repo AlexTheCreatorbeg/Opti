@@ -56,79 +56,173 @@ function Flat({ text }: { text: string }) {
   return <>{out}</>;
 }
 
-// A label over a drawing, placed in the drawing's own units.
-function Tag({ x, y, w, h, text, cls = "", style }: { x: number; y: number; w: number; h: number; text: string; cls?: string; style?: React.CSSProperties }) {
-  return <div className={"pstag " + cls} style={{ left: (x / w) * 100 + "%", top: (y / h) * 100 + "%", ...style }}><Flat text={text} /></div>;
+// Labels over a drawing. They are HTML (see Flat) laid over the SVG, sized in the
+// drawing's own units (--u is one unit of the viewBox), so the labels and the drawing
+// always grow and shrink together and a label stays next to what it names.
+const FS = 13; // label font size, in drawing units
+type Box = { x: number; y: number; w: number; h: number };
+type Placed = Box & { key: string; text: string; cls: string };
+
+// About how much room a label takes: letters ~0.52 of the font size, indices smaller.
+function labelBox(text: string): { w: number; h: number } {
+  const t = flat(text).replace(/[\u0001\u0002{}]/g, "");
+  let n = 0;
+  for (const m of t.matchAll(/([_^])(?:\{([^{}]*)\}|(.))|(.)/g)) n += m[4] != null ? 1 : (m[2] ?? m[3] ?? "").length * 0.72;
+  return { w: n * FS * 0.52 + 6, h: FS * (/[_^]/.test(t) || /\\vec|overrightarrow/.test(text) ? 1.55 : 1.3) };
+}
+
+// Puts each label at the first of its candidate spots that is free: not over another
+// label, not over a line, arrow or body of the drawing, and inside the frame.
+class Placer {
+  out: Placed[] = [];
+  private pts: [number, number][] = [];
+  constructor(private W: number, private H: number) {}
+  seg(x1: number, y1: number, x2: number, y2: number) {
+    const n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 4));
+    for (let i = 0; i <= n; i++) this.pts.push([x1 + ((x2 - x1) * i) / n, y1 + ((y2 - y1) * i) / n]);
+  }
+  dot(x: number, y: number, r: number) {
+    for (let a = 0; a < 8; a++) this.pts.push([x + Math.cos((a * Math.PI) / 4) * r, y + Math.sin((a * Math.PI) / 4) * r]);
+    this.pts.push([x, y]);
+  }
+  private score(b: Box) {
+    const { W, H } = this;
+    let s = (Math.max(0, 2 - b.x) + Math.max(0, b.x + b.w - W + 2) + Math.max(0, 2 - b.y) + Math.max(0, b.y + b.h - H + 2)) * 60;
+    for (const o of this.out) {
+      const ox = Math.min(b.x + b.w, o.x + o.w) - Math.max(b.x, o.x), oy = Math.min(b.y + b.h, o.y + o.h) - Math.max(b.y, o.y);
+      if (ox > -2 && oy > -2) s += 400 + (ox + 2) * (oy + 2) * 6;
+    }
+    for (const [x, y] of this.pts) if (x > b.x - 1 && x < b.x + b.w + 1 && y > b.y - 1 && y < b.y + b.h + 1) s += 40;
+    return s;
+  }
+  // spots: where the label's box would go, as its centre and which side it hangs off.
+  // ax/ay: 0 = the box starts at the spot, 0.5 = centred on it, 1 = ends at it.
+  place(key: string, text: string, cls: string, spots: [number, number, number, number][]) {
+    if (!text.trim()) return;
+    const { w, h } = labelBox(text);
+    let best: Box | null = null, bs = Infinity;
+    spots.forEach(([x, y, ax, ay], i) => {
+      const b = { x: x - w * ax, y: y - h * ay, w, h };
+      const s = this.score(b) + i * 6;
+      if (s < bs) { bs = s; best = b; }
+    });
+    this.out.push({ ...best!, key, text, cls });
+  }
+}
+
+function Tags({ p, W, H }: { p: Placer; W: number; H: number }) {
+  return (
+    <div className="pstags" aria-hidden="true">
+      {p.out.map((t) => (
+        <div key={t.key} className={"pstag " + t.cls} style={{ left: (t.x / W) * 100 + "%", top: (t.y / H) * 100 + "%", width: (t.w / W) * 100 + "%", height: (t.h / H) * 100 + "%" }}>
+          <span><Flat text={t.text} /></span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Spots around a point, nearest side first: above, below, right, left, then the corners.
+const around = (x: number, y: number, r: number): [number, number, number, number][] => [
+  [x, y - r, 0.5, 1], [x, y + r, 0.5, 0], [x + r, y, 0, 0.5], [x - r, y, 1, 0.5],
+  [x + r * 0.7, y - r * 0.7, 0, 1], [x - r * 0.7, y - r * 0.7, 1, 1], [x + r * 0.7, y + r * 0.7, 0, 0], [x - r * 0.7, y + r * 0.7, 1, 0],
+  [x, y - r * 2.4, 0.5, 1], [x, y + r * 2.4, 0.5, 0],
+];
+
+// Spots beside a line from a to b: either side of it at a few points along it.
+function beside(a: readonly [number, number], b: readonly [number, number], gap: number, along = [0.5, 0.35, 0.65, 0.2, 0.8]): [number, number, number, number][] {
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+  const nx = -dy / L, ny = dx / L; // one normal; the other is its negative
+  const out: [number, number, number, number][] = [];
+  for (const f of along) {
+    for (const sgn of [1, -1]) {
+      const x = a[0] + dx * f + nx * gap * sgn, y = a[1] + dy * f + ny * gap * sgn;
+      // Hang the box away from the line on the side it is on.
+      const ax = Math.abs(nx * sgn) < 0.3 ? 0.5 : nx * sgn > 0 ? 0 : 1, ay = Math.abs(ny * sgn) < 0.3 ? 0.5 : ny * sgn > 0 ? 0 : 1;
+      out.push([x, y, ax, ay]);
+    }
+  }
+  return out;
 }
 
 // The situation, like the textbook's picture: the axes, the ground or slope, each body
 // with its arrows (velocity, acceleration, forces) and the distances between things.
+// The frame takes the drawing's shape (wide for a throw, tall for a fall), so the
+// drawing fills it.
 function Scheme({ d }: { d: PhysScheme }) {
-  const W = 420, H = 280;
-  // Room around the bodies for the longest arrow and its label.
-  const pad = Math.max(46, ...d.vectors.map((v) => 38 * v.size + 24));
+  const W = 440;
+  const axes = !!(d.xLabel || d.yLabel);
   const pts: [number, number][] = [
     ...d.bodies.map((b) => [b.x, b.y] as [number, number]),
     ...d.spans.flatMap((t) => [[t.x1, t.y1], [t.x2, t.y2]] as [number, number][]),
     ...d.lines.flatMap((t) => [[t.x1, t.y1], [t.x2, t.y2]] as [number, number][]),
   ];
-  if (d.xLabel || d.yLabel) pts.push([0, 0]);
+  if (axes) pts.push([0, 0]);
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
   let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   // A motion along one line has no height (or width): give it some, so it is drawn in the middle.
   const big = Math.max(x1 - x0, y1 - y0) || 1;
   if (x1 - x0 < big * 0.25) { const c = (x0 + x1) / 2; x0 = c - big * 0.3; x1 = c + big * 0.3; }
   if (y1 - y0 < big * 0.2) { const c = (y0 + y1) / 2; y0 = c - big * 0.15; y1 = c + big * 0.15; }
+  // Room around the bodies for the arrows and the labels.
+  const arrow = Math.max(0, ...d.vectors.map((v) => 34 * v.size));
+  const pad = Math.max(44, arrow + 22);
+  const H = Math.round(clamp((W - 2 * pad) * ((y1 - y0) / (x1 - x0)) + 2 * pad, 190, 440));
   const k = Math.min((W - 2 * pad) / (x1 - x0), (H - 2 * pad) / (y1 - y0));
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
   const P = (x: number, y: number) => [W / 2 + (x - cx) * k, H / 2 - (y - cy) * k] as const;
   const [ox, oy] = P(0, 0);
   const byId = new Map(d.bodies.map((b) => [b.id, b]));
-  const tags: React.ReactNode[] = [];
+  const pl = new Placer(W, H);
+
+  // Everything drawn first, so the labels can keep off it.
+  const lines = d.lines.map((t) => [P(t.x1, t.y1), P(t.x2, t.y2)] as const);
+  const spans = d.spans.map((t) => [P(t.x1, t.y1), P(t.x2, t.y2)] as const);
+  const vecs = d.vectors.map((v) => {
+    const b = byId.get(v.body)!;
+    const [x, y] = P(b.x, b.y);
+    const r = (v.angle * Math.PI) / 180, len = 34 * v.size;
+    return { from: [x + Math.cos(r) * 9, y - Math.sin(r) * 9] as const, to: [x + Math.cos(r) * len, y - Math.sin(r) * len] as const, dir: [Math.cos(r), -Math.sin(r)] as const };
+  });
+  const dots = d.bodies.map((b) => P(b.x, b.y));
+  const xAx = d.xLabel ? [12, W - 10] : null, yAx = d.yLabel ? [H - 12, 10] : null;
+  if (xAx) pl.seg(xAx[0], oy, xAx[1], oy);
+  if (yAx) pl.seg(ox, yAx[0], ox, yAx[1]);
+  lines.forEach(([a, b]) => pl.seg(a[0], a[1], b[0], b[1]));
+  spans.forEach(([a, b]) => pl.seg(a[0], a[1], b[0], b[1]));
+  vecs.forEach((v) => pl.seg(v.from[0], v.from[1], v.to[0], v.to[1]));
+  dots.forEach(([x, y]) => pl.dot(x, y, 9));
+
+  // Axis names at the arrow ends, then the bodies, arrows, distances and lines.
+  if (xAx) pl.place("ax", d.xLabel, "axis", [[W - 12, oy - 6, 1, 1], [W - 12, oy + 6, 1, 0]]);
+  if (yAx) pl.place("ay", d.yLabel, "axis", [[ox + 9, 8, 0, 0], [ox - 9, 8, 1, 0]]);
+  if (axes) pl.place("o", "O", "axis", [[ox - 5, oy + 4, 1, 0], [ox + 5, oy + 4, 0, 0], [ox - 5, oy - 4, 1, 1]]);
+  d.bodies.forEach((b, i) => pl.place("b" + i, b.label, "body", around(dots[i][0], dots[i][1], 12)));
+  d.vectors.forEach((v, i) => {
+    const { from, to, dir } = vecs[i];
+    // Past the arrow head first (where a textbook writes it), then beside the arrow.
+    const tip: [number, number, number, number] = [to[0] + dir[0] * 5, to[1] + dir[1] * 5, dir[0] > 0.4 ? 0 : dir[0] < -0.4 ? 1 : 0.5, dir[1] > 0.4 ? 0 : dir[1] < -0.4 ? 1 : 0.5];
+    pl.place("v" + i, v.label, "vec", [tip, ...beside(from, to, 7, [0.7, 0.45])]);
+  });
+  d.spans.forEach((t, i) => pl.place("s" + i, t.label, "span", beside(spans[i][0], spans[i][1], 6)));
+  d.lines.forEach((t, i) => pl.place("l" + i, t.label, "line", beside(lines[i][0], lines[i][1], 7)));
 
   return (
-    <div className="psdraw" style={{ aspectRatio: `${W}/${H}` }}>
+    <div className="psdraw" style={{ aspectRatio: `${W}/${H}`, maxWidth: `calc(460px * ${W / H})`, ["--u" as string]: `calc(100cqw / ${W})` }}>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Sketch of the situation">
         <defs>
           <marker id="psArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--accent)" /></marker>
           <marker id="psAxis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--muted)" /></marker>
           <marker id="psDim" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--fg)" /></marker>
         </defs>
-        {d.xLabel && <line x1={10} y1={oy} x2={W - 10} y2={oy} className="psaxis" markerEnd="url(#psAxis)" />}
-        {d.yLabel && <line x1={ox} y1={H - 10} x2={ox} y2={10} className="psaxis" markerEnd="url(#psAxis)" />}
-        {(d.xLabel || d.yLabel) && <text x={ox - 6} y={oy + 15} className="pstick" textAnchor="end">O</text>}
-        {d.lines.map((t, i) => {
-          const [a, b] = [P(t.x1, t.y1), P(t.x2, t.y2)];
-          if (t.label) tags.push(<Tag key={"l" + i} x={(a[0] + b[0]) / 2} y={(a[1] + b[1]) / 2 + 12} w={W} h={H} text={t.label} cls="below" />);
-          return <line key={"l" + i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} className="psground" />;
-        })}
-        {d.spans.map((t, i) => {
-          const [a, b] = [P(t.x1, t.y1), P(t.x2, t.y2)];
-          if (t.label) tags.push(<Tag key={"s" + i} x={(a[0] + b[0]) / 2} y={(a[1] + b[1]) / 2} w={W} h={H} text={t.label} cls="span" />);
-          return <line key={"s" + i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} className="psspan" markerStart="url(#psDim)" markerEnd="url(#psDim)" />;
-        })}
-        {d.vectors.map((v, i) => {
-          const b = byId.get(v.body)!;
-          const [x, y] = P(b.x, b.y);
-          const r = (v.angle * Math.PI) / 180, len = 38 * v.size;
-          const tx = x + Math.cos(r) * len, ty = y - Math.sin(r) * len;
-          // The label sits beside the middle of the arrow, never on its head: under a
-          // sideways arrow (the body's own label is above), right of an upright one.
-          const side = Math.abs(Math.cos(r)) > 0.7 ? [0, 13] : [13, 0];
-          if (v.label) tags.push(<Tag key={"v" + i} x={x + Math.cos(r) * len * 0.6 + side[0]} y={y - Math.sin(r) * len * 0.6 + side[1]} w={W} h={H} text={v.label} cls="vec" />);
-          return <line key={"v" + i} x1={x + Math.cos(r) * 9} y1={y - Math.sin(r) * 9} x2={tx} y2={ty} className="psvec" markerEnd="url(#psArrow)" />;
-        })}
-        {d.bodies.map((b) => {
-          const [x, y] = P(b.x, b.y);
-          if (b.label) tags.push(<Tag key={"b" + b.id} x={x} y={y - 13} w={W} h={H} text={b.label} cls="body" />);
-          return <circle key={b.id} cx={x} cy={y} r={8} className="psdot" />;
-        })}
+        {xAx && <line x1={xAx[0]} y1={oy} x2={xAx[1]} y2={oy} className="psaxis" markerEnd="url(#psAxis)" />}
+        {yAx && <line x1={ox} y1={yAx[0]} x2={ox} y2={yAx[1]} className="psaxis" markerEnd="url(#psAxis)" />}
+        {lines.map(([a, b], i) => <line key={"l" + i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} className="psground" />)}
+        {spans.map(([a, b], i) => <line key={"s" + i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} className="psspan" markerStart="url(#psDim)" markerEnd="url(#psDim)" />)}
+        {vecs.map((v, i) => <line key={"v" + i} x1={v.from[0]} y1={v.from[1]} x2={v.to[0]} y2={v.to[1]} className="psvec" markerEnd="url(#psArrow)" />)}
+        {dots.map(([x, y], i) => <circle key={"b" + i} cx={x} cy={y} r={7} className="psdot" />)}
       </svg>
-      <div className="pstags" aria-hidden="true">
-        {d.xLabel && <Tag x={W - 12} y={oy + 14} w={W} h={H} text={d.xLabel} cls="axis left" />}
-        {d.yLabel && <Tag x={ox - 8} y={14} w={W} h={H} text={d.yLabel} cls="axis left" />}
-        {tags}
-      </div>
+      <Tags p={pl} W={W} H={H} />
     </div>
   );
 }
@@ -144,7 +238,7 @@ const fmt = (v: number) => v.toLocaleString("lt-LT", { maximumFractionDigits: 3 
 // The motion's graph (x(t), v(t) …): one line per body or stage, with the important
 // points marked.
 function Graph({ g }: { g: PhysGraph }) {
-  const W = 420, H = 280, L = 48, R = 18, T = 30, B = 34;
+  const W = 440, H = 290, L = 46, R = 26, T = 30, B = 34;
   const pts = [...g.lines.flatMap((l) => l.points), ...g.marks];
   const x0 = Math.min(0, ...pts.map((p) => p.x)), x1 = Math.max(...pts.map((p) => p.x));
   const y0 = Math.min(0, ...pts.map((p) => p.y)), y1 = Math.max(0, ...pts.map((p) => p.y));
@@ -155,30 +249,43 @@ function Graph({ g }: { g: PhysGraph }) {
   const py = (y: number) => H - B - ((y - Y0) / (Y1 - Y0)) * (H - T - B);
   const ticks = (a: number, b: number, st: number) => Array.from({ length: Math.round((b - a) / st) + 1 }, (_, i) => +(a + i * st).toPrecision(10));
   const legend = g.lines.length > 1 || g.lines.some((l) => l.label);
+  const xo = px(Math.max(0, X0)), yo = py(0);
+
+  const pl = new Placer(W, H);
+  pl.seg(L, yo, W - 6, yo);
+  pl.seg(xo, H - B + 4, xo, 6);
+  g.lines.forEach((l) => l.points.forEach((p, i) => i && pl.seg(px(l.points[i - 1].x), py(l.points[i - 1].y), px(p.x), py(p.y))));
+  g.marks.forEach((m) => {
+    pl.seg(px(m.x), py(m.y), px(m.x), yo);
+    pl.seg(px(m.x), py(m.y), xo, py(m.y));
+    pl.dot(px(m.x), py(m.y), 5);
+  });
+  // The tick numbers are taken too.
+  ticks(X0, X1, sx).forEach((t) => pl.dot(px(t), H - B + 12, 4));
+  ticks(Y0, Y1, sy).forEach((t) => pl.seg(L - 26, py(t), L - 8, py(t)));
+  if (g.xLabel) pl.place("ax", g.xLabel, "axis", [[W - 6, yo - 6, 1, 1], [W - 6, yo + 6, 1, 0]]);
+  if (g.yLabel) pl.place("ay", g.yLabel, "axis", [[xo + 9, 4, 0, 0], [xo - 9, 4, 1, 0]]);
+  g.marks.forEach((m, i) => pl.place("m" + i, m.label, "mark", around(px(m.x), py(m.y), 9)));
 
   return (
     <>
-      <div className="psdraw" style={{ aspectRatio: `${W}/${H}` }}>
+      <div className="psdraw" style={{ aspectRatio: `${W}/${H}`, maxWidth: `calc(400px * ${W / H})`, ["--u" as string]: `calc(100cqw / ${W})` }}>
         <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={"Graph" + (g.title ? ": " + g.title : "")}>
           <defs><marker id="psAxis2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--muted)" /></marker></defs>
           {ticks(X0, X1, sx).map((t) => <g key={"x" + t}><line x1={px(t)} y1={T} x2={px(t)} y2={H - B} className="psgrid" /><text x={px(t)} y={H - B + 15} className="pstick" textAnchor="middle">{fmt(t)}</text></g>)}
           {ticks(Y0, Y1, sy).map((t) => <g key={"y" + t}><line x1={L} y1={py(t)} x2={W - R} y2={py(t)} className="psgrid" /><text x={L - 6} y={py(t) + 4} className="pstick" textAnchor="end">{fmt(t)}</text></g>)}
-          <line x1={L} y1={py(0)} x2={W - 4} y2={py(0)} className="psaxis" markerEnd="url(#psAxis2)" />
-          <line x1={px(Math.max(0, X0))} y1={H - B + 4} x2={px(Math.max(0, X0))} y2={4} className="psaxis" markerEnd="url(#psAxis2)" />
+          <line x1={L} y1={yo} x2={W - 6} y2={yo} className="psaxis" markerEnd="url(#psAxis2)" />
+          <line x1={xo} y1={H - B + 4} x2={xo} y2={6} className="psaxis" markerEnd="url(#psAxis2)" />
           {g.lines.map((l, i) => <polyline key={i} points={l.points.map((p) => `${px(p.x)},${py(p.y)}`).join(" ")} className="psline" style={{ stroke: COLORS[i % COLORS.length] }} />)}
           {g.marks.map((m, i) => (
             <g key={i}>
-              <line x1={px(m.x)} y1={py(m.y)} x2={px(m.x)} y2={py(0)} className="psguide" />
-              <line x1={px(m.x)} y1={py(m.y)} x2={px(Math.max(0, X0))} y2={py(m.y)} className="psguide" />
+              <line x1={px(m.x)} y1={py(m.y)} x2={px(m.x)} y2={yo} className="psguide" />
+              <line x1={px(m.x)} y1={py(m.y)} x2={xo} y2={py(m.y)} className="psguide" />
               <circle cx={px(m.x)} cy={py(m.y)} r={4.5} className="psmark" />
             </g>
           ))}
         </svg>
-        <div className="pstags" aria-hidden="true">
-          {g.xLabel && <Tag x={W - 6} y={py(0) - 14} w={W} h={H} text={g.xLabel} cls="axis left" />}
-          {g.yLabel && <Tag x={px(Math.max(0, X0)) + 8} y={8} w={W} h={H} text={g.yLabel} cls="axis right" />}
-          {g.marks.map((m, i) => m.label && <Tag key={i} x={px(m.x)} y={py(m.y) - 10} w={W} h={H} text={m.label} cls="mark" style={px(m.x) > W - 90 ? { transform: "translate(-100%,-100%)" } : undefined} />)}
-        </div>
+        <Tags p={pl} W={W} H={H} />
       </div>
       {legend && (
         <ul className="pslegend">

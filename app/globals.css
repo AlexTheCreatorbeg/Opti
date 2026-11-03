@@ -687,9 +687,12 @@ body.resizing-rows,body.resizing-rows *{cursor:row-resize!important}
 .psis>span{color:var(--accent)}
 /* The diagram: a sketch of the situation and a graph, drawn from Claude's numbers */
 .psside{gap:10px}
+.psside>*{flex-shrink:0} /* a squashed drawing came apart from its labels: let the panel scroll instead */
 .psside>.prose{color:var(--muted)}
 .psgtitle{margin:6px 0 0;font:600 15px var(--body)}
-.psdraw{position:relative;width:100%;overflow:hidden;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+/* The frame keeps the drawing's own shape; --u (set inline) is one unit of its viewBox,
+   so the labels scale with the drawing and stay where they were placed. */
+.psdraw{position:relative;width:100%;margin-inline:auto;overflow:hidden;container-type:inline-size;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
 .psdraw svg{display:block;width:100%;height:100%}
 .psaxis{stroke:var(--muted);stroke-width:1.3}
 .psground{stroke:var(--muted);stroke-width:3;stroke-linecap:round}
@@ -702,18 +705,12 @@ body.resizing-rows,body.resizing-rows *{cursor:row-resize!important}
 .psguide{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 3}
 .psmark{fill:var(--fg);stroke:var(--bg);stroke-width:2}
 .pstags{position:absolute;inset:0;pointer-events:none}
-.pstag{position:absolute;width:max-content;transform:translate(-50%,-50%);white-space:nowrap;color:var(--fg);font:500 12px/1.2 var(--body);text-shadow:0 0 3px var(--bg),0 0 3px var(--bg),0 0 3px var(--bg)}
+.pstag{position:absolute;display:flex;align-items:center;justify-content:center;white-space:nowrap;color:var(--fg);font:500 max(11px,calc(var(--u,1px) * 13))/1.2 var(--body);text-shadow:0 0 3px var(--bg),0 0 3px var(--bg),0 0 3px var(--bg)}
 .pstag sub,.pstag sup{font-size:.72em;line-height:0}
 .pstag .vec{position:relative;display:inline-block;font-style:italic}
-.pstag .vec::before{content:"";position:absolute;left:0;right:-1px;top:-1px;height:1.2px;background:currentColor}
-.pstag .vec::after{content:"";position:absolute;right:-2px;top:-3.4px;border:3px solid transparent;border-left:5px solid currentColor;border-right:0}
-.pstag.body{transform:translate(-50%,-100%)}
-.pstag.span{transform:translate(6px,-50%)}
-.pstag.below{transform:translate(-50%,0)}
+.pstag .vec::before{content:"";position:absolute;left:0;right:-1px;top:-.08em;height:.1em;background:currentColor}
+.pstag .vec::after{content:"";position:absolute;right:-.17em;top:-.28em;border:.25em solid transparent;border-left:.42em solid currentColor;border-right:0}
 .pstag.axis{color:var(--muted)}
-.pstag.axis.left{transform:translate(-100%,-50%)}
-.pstag.axis.right{transform:translate(0,-50%)}
-.pstag.mark{transform:translate(-50%,-100%);color:var(--fg)}
 .pstag.vec{color:var(--accent)}
 .pslegend{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px}
 .pslegend li{display:inline-flex;align-items:center;gap:6px}
