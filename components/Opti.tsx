@@ -87,7 +87,14 @@ const TAB_ICON: Record<Tab, React.ReactNode> = {
 };
 const HASH: Record<string, Tab> = { "#settings": "settings", "#home": "home", "#dashboard": "home", "#subjects": "subjects", "#timetable": "timetable", "#homework": "stats", "#progress": "stats", "#notebook": "notes", "#revise": "revise", "#tests": "revise", "#flashcards": "revise", "#cards": "revise", "#poems": "revise" };
 // The Revise tab's parts, shown under it on the rail.
-const REV_SUBS: [RevView, string][] = [["tests", "Tests"], ["cards", "Flashcards"], ["poems", "Poems"]];
+const REV_SUBS: [RevView, string, React.ReactNode][] = [
+  // a clipboard with a tick: tests
+  ["tests", "Tests", <><rect x="5" y="4.5" width="14" height="16" rx="2.2" /><path d="M9 4.5V3.5h6v1M9 13l2.2 2.2L15.5 11" /></>],
+  // two cards fanned out: flashcards
+  ["cards", "Flashcards", <><rect x="8" y="6" width="12" height="14" rx="2" /><path d="M16 6V5a1.5 1.5 0 0 0-1.5-1.5H5.5A1.5 1.5 0 0 0 4 5v11a1.5 1.5 0 0 0 1.5 1.5H8" /><path d="M11.5 11.5h5M11.5 14.5h3.5" /></>],
+  // a quill: poems
+  ["poems", "Poems", <><path d="M20 4c-6 0-11 4.5-12.5 11.5L6 20" /><path d="M20 4c0 6-3.5 10.5-11.5 11.5" /><path d="M9.5 11.5h5" /></>],
+];
 const HASH_REV: Record<string, RevView> = { "#tests": "tests", "#flashcards": "cards", "#cards": "cards", "#poems": "poems" };
 
 const SETUP_MSG = "Opti needs its keys. Add ANTHROPIC_API_KEY and NOTION_TOKEN to .env.local (see .env.example), then restart the dev server.";
@@ -1322,8 +1329,11 @@ export default function Opti() {
             // Revise's parts sit right under it on the rail (School only; Explore's Revise is just flashcards).
             k === "revise" && !explore ? (
               <div key="revsubs" className="railsubs" role="group" aria-label="Revise">
-                {REV_SUBS.map(([v, l]) => (
-                  <button key={v} type="button" className="railsub" aria-current={tab === "revise" && revView === v ? "page" : undefined} onClick={() => goTab(v)}>{l}</button>
+                {REV_SUBS.map(([v, l, icon]) => (
+                  <button key={v} type="button" className="railsub" aria-current={tab === "revise" && revView === v ? "page" : undefined} onClick={() => goTab(v)}>
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{icon}</svg>
+                    <span>{l}</span>
+                  </button>
                 ))}
               </div>
             ) : null,
