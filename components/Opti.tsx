@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CLAUDE_COPY, UiError, claudeErr, getJson, readStream } from "@/lib/client";
 import { photoError, readPhoto } from "@/lib/photos";
-import { READING_TOPICS, cardsPrompt, physPartPrompt, physSectionLine, physSolvePrompt, physSplitPrompt, conspectPrompt, exploreCardsPrompt, exploreConspectPrompt, extractTheory, learnPartPrompt, learnPrompt, materialLine, photoLine, solveMapPrompt, solvePartPrompt, readingPrompt, solvePrompt, vocabPrompt, type MaterialKind } from "@/lib/prompts";
+import { READING_TOPICS, cardsPrompt, physPartPrompt, physSectionLine, physSolvePrompt, physSplitPrompt, conspectPrompt, exploreCardsPrompt, exploreConspectPrompt, extractTheory, learnPartPrompt, learnPrompt, materialLine, photoLine, solveMapPrompt, solvePartPrompt, stepWorkPrompt, readingPrompt, solvePrompt, vocabPrompt, type MaterialKind } from "@/lib/prompts";
 import { cleanMap, cleanSlots, mapsToMd, splitExercise, type MapSlot } from "@/lib/solveMap";
+import { cleanWork } from "@/lib/stepWork";
 import { PHYS_SECTIONS, chunkParts, cleanPhys, joinSections, cleanPhysSlots, cleanSplit, physSlotsToMd, type PhysExercise, type PhysSlot } from "@/lib/physSolve";
 import { loadCache } from "@/lib/cardSync";
 import { KEYS, lsGet, lsSet, newId } from "@/lib/storage";
@@ -563,7 +564,7 @@ export default function Opti() {
   // Maths Solve: Claude answers with a Solve Map (JSON), drawn as a graph: one map per
   // exercise, written side by side. The maps are also kept as an ordinary Solve answer in
   // Markdown, for Copy and the Notebook.
-  async function runMap(s: Subject, o: { jobs: { task: string; exercise: string; prompt: string; media: object }[]; title: string; label: string; taskId: string | null }) {
+  async function runMap(s: Subject, o: { jobs: { task: string; exercise: string; prompt: string; workPrompt: string; media: object }[]; title: string; label: string; taskId: string | null }) {
     setWsOpen(true);
     const many = o.jobs.length > 1;
     let slots: MapSlot[] = o.jobs.map((j) => ({ task: j.task, exercise: j.exercise, map: null }));
@@ -575,7 +576,23 @@ export default function Opti() {
       slots = slots.map((v, k) => (k === i ? { ...v, ...x } : v));
       patch({ maps: slots });
     };
+    // Every step explained (Teorija / Sprendimas / Patikra): its own small request next
+    // to each map, so neither waits for the other.
+    const work = (job: (typeof o.jobs)[number], i: number) => (async () => {
+      try {
+        const r = await fetch("/api/claude/json", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "stepwork", prompt: job.workPrompt, ...job.media, effort }), signal: ctl.signal });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) return set(i, { work: null, workErr: claudeErr(j.code) });
+        if (j.data?.error) return set(i, { work: null, workErr: String(j.data.error) });
+        const w = cleanWork(j.data);
+        set(i, w ? { work: w } : { work: null, workErr: "Claude couldn't write the step-by-step solution this time." });
+      } catch (e) {
+        if ((e as Error).name === "AbortError") throw e;
+        set(i, { work: null, workErr: "Something went wrong with the step-by-step solution. Try again." });
+      }
+    })();
     await Promise.all(o.jobs.map(async (job, i) => {
+      const steps = work(job, i);
       try {
         const r = await fetch("/api/claude/json", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "solvemap", prompt: job.prompt, ...job.media, effort }), signal: ctl.signal });
         if (r.status === 401) location.replace("/login");
@@ -587,10 +604,12 @@ export default function Opti() {
       } catch (e) {
         if ((e as Error).name === "AbortError") throw e;
         set(i, { err: "Something went wrong with this map. Try again." });
+      } finally {
+        await steps;
       }
     }));
     const done = slots.filter((x) => x.map);
-    if (!done.length) return patch({ err: slots.find((x) => x.err)?.err || "No map this time." });
+    if (!done.length) return slots.some((x) => x.work) ? undefined : patch({ err: slots.find((x) => x.err)?.err || "No map this time." });
     const text = mapsToMd(slots);
     const title = many ? o.title : o.title + " · " + done[0].map!.title;
     patch({ text, title });
@@ -837,9 +856,10 @@ export default function Opti() {
           ? chosen.map((t) => {
               const b = blocks.find((x) => x.id === t.id)!;
               const own = figures.filter((id) => id === t.id);
-              return { task: t.title, exercise: b.md, prompt: prompt(s, b.md, n, true) + photoLine(pics.length ? "extra" : own.length ? "figures" : null), media: { ...media, pagePhotos: own } };
+              const line = photoLine(pics.length ? "extra" : own.length ? "figures" : null);
+              return { task: t.title, exercise: b.md, prompt: prompt(s, b.md, n, true) + line, workPrompt: stepWorkPrompt(s, b.md, n, true) + line, media: { ...media, pagePhotos: own } };
             })
-          : [{ task: label, exercise: mat ? mat.text : content, prompt: prompt(s, content, n, !!task && !pics.length) + extra, media }];
+          : [{ task: label, exercise: mat ? mat.text : content, prompt: prompt(s, content, n, !!task && !pics.length) + extra, workPrompt: stepWorkPrompt(s, content, n, !!task && !pics.length) + extra, media }];
         await runMap(s, { jobs, title, label, taskId: task?.id || null });
       } else if (act === "solve") {
         // The exercise is already in Notion: shown at once, no need to ask Claude for it.

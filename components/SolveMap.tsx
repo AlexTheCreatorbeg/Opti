@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { mapToMd, splitExercise, type MapSlot, type SolveMap as MapData } from "@/lib/solveMap";
 import Prose, { Maths } from "./Prose";
 import TutorChat from "./TutorChat";
+import StepWork from "./StepWork";
+import { workToMd } from "@/lib/stepWork";
 
 type Kind = "method" | "case" | "part";
 interface Node { key: string; kind: Kind; id: string; label: string; parent: string | null; r: number; x: number; y: number }
@@ -16,6 +18,9 @@ type Drag =
 const RADIUS: Record<Kind, number> = { method: 30, case: 16, part: 9 };
 const KIND_NAME: Record<Kind, string> = { method: "General solution", case: "Special case", part: "Part" };
 const SIDE_KEY = "opti.solvemap.side";
+// Which view Solve opens on: every step explained, or the map. Kept on this device.
+const VIEW_KEY = "opti.solvemap.view";
+type View = "steps" | "map";
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 
@@ -446,6 +451,13 @@ export default function SolveMap(props: {
       return w >= 260 ? w : 380;
     } catch { return 380; }
   });
+  const [view, setView] = useState<View>(() => {
+    try { return localStorage.getItem(VIEW_KEY) === "map" ? "map" : "steps"; } catch { return "steps"; }
+  });
+  const pickView = (v: View) => {
+    setView(v);
+    try { localStorage.setItem(VIEW_KEY, v); } catch {}
+  };
   const boxRef = useRef<HTMLDivElement>(null);
   const cur = maps[at] || maps[0];
   const map = cur?.map || null;
@@ -455,6 +467,8 @@ export default function SolveMap(props: {
     ? { condition: map.exercise, parts: map.parts.map((p) => ({ label: p.label, text: p.text })) }
     : splitExercise(map?.exercise || cur?.exercise || "");
   const cond = [ex.condition, ...ex.parts.map((p) => `${p.label} ${p.text}`)].filter(Boolean).join("\n\n");
+  // A part's label ("a)") for the step-by-step solution, from the map when it has one.
+  const partLabel = (id: string) => map?.parts.find((p) => p.id === id)?.label || id + ")";
 
   useEffect(() => {
     boxRef.current?.querySelector<HTMLElement>(".wsclose")?.focus();
@@ -518,15 +532,32 @@ export default function SolveMap(props: {
           )}
           {!ex.condition && !ex.parts.length && <p className="note">{streaming ? "Reading the exercise from your photo…" : "No exercise text."}</p>}
         </section>
-        {maps.map((x, i) => (x.map ? <MapView key={i} map={x.map} active={i === at} sideW={sideW} onSideW={changeSide} /> : null))}
-        {!map && (
+        <div className="smtabs swview" role="tablist" aria-label="View">
+          <button type="button" role="tab" aria-selected={view === "steps"} className={"smtab" + (view === "steps" ? " on" : "")} onClick={() => pickView("steps")}>
+            {cur && cur.work === undefined && streaming && <span className="spin" aria-hidden="true" />}
+            <span className="lab">Every step explained</span>
+          </button>
+          <button type="button" role="tab" aria-selected={view === "map"} className={"smtab" + (view === "map" ? " on" : "")} onClick={() => pickView("map")}>
+            {cur && !cur.map && !cur.err && streaming && <span className="spin" aria-hidden="true" />}
+            <span className="lab">Solve map</span>
+          </button>
+        </div>
+        {view === "steps" && (cur?.work ? <StepWork key={at} work={cur.work} partLabel={partLabel} />
+          : (
+            <div className="smwait">
+              {cur?.work === undefined && streaming ? <><span className="spin" aria-hidden="true" /><p className="note">Claude is solving it and listing every rule it uses…</p></>
+                : <p className="note">{cur?.workErr || "No step-by-step solution this time."}{map && " The map is ready: open Solve map."}</p>}
+            </div>
+          ))}
+        {maps.map((x, i) => (x.map ? <MapView key={i} map={x.map} active={i === at && view === "map"} sideW={sideW} onSideW={changeSide} /> : null))}
+        {view === "map" && !map && (
           <div className="smwait">
             {cur?.err && maps.length > 1 ? <div className="msg bad" role="alert">{cur.err}</div>
               : streaming ? <><span className="spin" aria-hidden="true" /><p className="note">Claude is finding the method and building the map…</p></>
               : <p className="note">No map this time.</p>}
           </div>
         )}
-        <TutorChat subject={props.tutor.subject} lang={props.tutor.lang} chatKey={String(at)} exercise={cond} solution={map ? mapToMd(map) : ""} ready={!!cond} />
+        <TutorChat subject={props.tutor.subject} lang={props.tutor.lang} chatKey={String(at)} exercise={cond} solution={[map ? mapToMd(map) : "", cur?.work ? workToMd(cur.work, partLabel) : ""].filter(Boolean).join("\n\n")} ready={!!cond} />
       </div>
     </div>
   );

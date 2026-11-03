@@ -1305,3 +1305,36 @@ kbd{font:600 11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid
   .devlog{max-width:none;border-left:0;padding-inline:16px}
   .devedit,.devrowshots{padding-left:12px}
 }
+/* Maths Solve, every step explained: Teorija beside Sprendimas, each step naming its rule */
+.swview{flex:none}
+.swork{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:14px;align-items:start}
+.swcol{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--panel2)}
+.swcol h2{margin:0;font:700 18px var(--body);text-transform:none;letter-spacing:0}
+.swcol .prose{max-width:none;font-size:15px}
+.swcol .prose p{margin:0}
+.swrules,.swsteps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.swrule{display:flex;gap:10px;padding:10px 12px;border-radius:10px;background:var(--deep);border:1px solid var(--line);transition:border-color .15s,box-shadow .15s}
+.swrule.on{border-color:var(--accent);box-shadow:0 0 12px rgba(255,43,214,.25)}
+.swnum,.swref{flex:none;display:grid;place-items:center;border-radius:50%;border:1.5px solid var(--accent);background:transparent;color:var(--accent);font:700 13px var(--body);cursor:pointer}
+.swnum{width:28px;height:28px}
+.swref{width:24px;height:24px;font-size:12px}
+.swnum[aria-pressed="true"],.swref.on{background:var(--accent);color:var(--bg)}
+.swnum:focus-visible,.swref:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.swbody{min-width:0;display:flex;flex-direction:column;gap:4px}
+.swwhen,.swex{display:flex;gap:8px;align-items:baseline;font-size:14px}
+.swwhen>span,.swex>span{flex:none;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.swex{padding:4px 8px;border-radius:7px;background:rgba(111,211,155,.08)}
+.swex>span{color:var(--ok)}
+.swstep{transition:opacity .15s}
+.swstep.dim{opacity:.4}
+.swpart{margin:6px 0 2px;font:700 15px var(--body);color:var(--accent)}
+.swline{display:flex;gap:8px;padding:8px 10px;border-radius:10px;border:1px solid transparent}
+.swstep.on .swline{border-color:var(--accent);background:var(--sel)}
+.swstep.gap .swline{border-color:var(--bad)}
+.swi{flex:none;font-weight:700;color:var(--muted)}
+.swtext{min-width:0;display:flex;flex-direction:column;gap:4px}
+.swuses{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:12px;color:var(--muted);font-style:italic}
+.swuses .bad{color:var(--bad);font-style:normal;font-weight:700}
+@media (max-width:760px){
+  .swork{grid-template-columns:1fr}
+}

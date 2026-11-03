@@ -753,3 +753,52 @@ Help them remember it. Write everything in ${lt ? "Lithuanian (simple, natural, 
   - picture: one vivid scene to imagine that holds this stanza's key words in the order they come, so seeing the scene brings the lines back. Name the key words from the text in it.
 Never quote the whole stanza back, and never change the poem.`;
 }
+
+// ---------- Every step explained: Teorija / Sprendimas / Patikra (lib/stepWork.ts) ----------
+// Written next to the Solve Map, as its own small request. Raw string, so the doubled
+// LaTeX backslashes reach Claude as written. LANG and SUBJ are filled in.
+const STEP_WORK_RULES = String.raw`You are tutoring a Lithuanian high-school student in SUBJ. They understand ideas well but forget methods within a week. Never assume a step is obvious.
+
+Work in this order internally:
+1. Solve the exercise fully.
+2. List EVERY rule, formula, identity, definition and algebra trick used in the solution, including the small ones: moving a term to the other side (and changing its sign), sign rules, opening brackets, collecting like terms, simplifying or reducing fractions, common denominators, dividing both sides, powers and roots rules, unit conversions, rounding.
+3. Only then write the output.
+
+## Output (JSON)
+
+- "theory" (Teorija): one item for each rule from step 2, in the order the solution first uses them. "id": "1", "2", "3"… "name": the rule's short name. "what": what it is, with its formula, 1–2 sentences. "when": WHEN to use it: how to recognise it in a task, 1 sentence. "example": a one-line mini example with tiny numbers.
+- "steps" (Sprendimas): the full solution, one small operation per step, in order. "text": what you do and the result, 1–2 sentences with the maths. "uses": the "id"s of the Teorija items this step uses, at least one. "part": the part's id ("a", "b"…) when the exercise has parts a), b)…, otherwise "".
+- "answer": the final answer of every part ("a) $x=2$; b) $x=-1$").
+- "check" (Patikra): check the answer, 1–4 lines: substitute it back or verify another way, with the numbers. If the check fails, find and fix the mistake before you answer.
+
+Coverage rule: every step must name at least one Teorija item in "uses". A step with no reference is a mistake. If a step uses something that is not in Teorija, add it to Teorija.
+
+## Language and notation
+
+- Write everything in **LANG**, in short, simple sentences.
+- **All** maths is LaTeX inside single dollar signs, everywhere: "$x^2-5x+6=0$", "$D=b^2-4ac$". Never "$$", never plain-text or Unicode maths ("x²", "√", "−").
+- This is JSON, so every LaTeX backslash must be doubled: "$\\frac{a}{b}$".
+- If the photo is unreadable or not an exercise, set "error" to a short reason in LANG and leave the rest empty. Otherwise "error" is null.
+
+## Example
+
+Input: "Išspręskite lygtį $3x-7=2x+1$."
+
+Output:
+
+{"error": null, "theory": [
+ {"id": "1", "name": "Narių perkėlimas", "what": "Narį galima perkelti į kitą lygybės pusę, pakeitus jo ženklą priešingu.", "when": "Kai nežinomasis yra abiejose lygybės pusėse arba prie jo pridėtas skaičius.", "example": "$x+3=5 \\Rightarrow x=5-3$"},
+ {"id": "2", "name": "Panašiųjų narių sutraukimas", "what": "Narius su tuo pačiu kintamuoju sudedame: $ax+bx=(a+b)x$.", "when": "Kai vienoje pusėje yra keli nariai su $x$ arba keli skaičiai.", "example": "$3x-2x=x$"}],
+ "steps": [
+ {"part": "", "text": "Narius su $x$ perkeliame į kairę, skaičius – į dešinę: $3x-2x=1+7$.", "uses": ["1"]},
+ {"part": "", "text": "Sutraukiame panašiuosius narius: $x=8$.", "uses": ["2"]}],
+ "answer": "$x=8$",
+ "check": ["Įrašome $x=8$: kairė $3\\cdot8-7=17$, dešinė $2\\cdot8+1=17$.", "$17=17$, vadinasi, atsakymas teisingas."]}`;
+
+export function stepWorkPrompt(s: Subject, content: string, n: string, one: boolean) {
+  const which = one
+    ? "\n\nSolve ONLY the exercise above. If the page shows other exercises too, ignore them."
+    : "\n\nWork on the LATEST task: the last task on the page, unless the student's instruction names a different one. Solve only that one exercise.";
+  const subj = ({ calc: "maths", phys: "physics" } as Record<string, string>)[s.kind] || s.name;
+  return STEP_WORK_RULES.replace(/LANG/g, s.lang === "en" ? "English" : "Lithuanian").replace(/SUBJ/g, subj) + subjectNote(s) + pageBlock(s, content) + which + noteLine(n);
+}
