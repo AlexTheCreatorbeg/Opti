@@ -8,6 +8,7 @@
 // Claude returns it as JSON (see physSolvePrompt); PhysSolve.tsx draws it.
 
 import { PART_HEAD } from "./solveParts";
+import { joinWhole } from "./solveMap";
 
 // One line of Duota: "$v = 270\ \text{km/h} = \frac{270\cdot1000}{3600}\ \text{m/s} = 75\ \text{m/s}$".
 // sym, value and si are LaTeX without dollar signs; si is "" when value is already in SI.
@@ -203,6 +204,15 @@ export function cleanPhys(x: unknown): PhysSolution | null {
     solution,
     diagram: { caption: s(d.caption), scheme: cleanScheme(d.scheme), graph: cleanGraph(d.graph) },
   };
+}
+
+// An exercise without written parts as one whole: no "a)" on the exercise, the steps
+// or the answer. Only for a solution of a whole exercise (not of a few of its parts).
+export function wholePhys(p: PhysSolution): PhysSolution {
+  if (p.parts.length > 1) return p;
+  const noA = (t: string) => t.replace(/^\s*\**\s*a\)\s*\**\s*/, "");
+  const flat = (w: PhysWorked) => ({ ...w, steps: w.steps.map((t) => ({ ...t, part: "" })), answer: noA(w.answer) });
+  return { ...p, exercise: joinWhole(p.exercise, p.parts[0]?.text || ""), parts: [], solution: flat(p.solution), example: { ...p.example, ...flat(p.example) } };
 }
 
 // ---------- Reading a big exercise first, so it can be solved in small pieces ----------

@@ -43,7 +43,7 @@ Reply structure, with exactly these bold headings:
 **1. ${H.p1}**: ${p1}
 **2. ${H.p2}**: ${p2}; then **${H.ans}** with their answers.
 **3. ${H.p3}**: ${p3}
-If the task has sub-parts a), b), c), answer each inside part 3. If the task text is unclear or incomplete, say which part instead of inventing it.
+If the task has sub-parts a), b), c), answer each inside part 3; if it has none, solve it as one whole task and never label anything "a)". If the task text is unclear or incomplete, say which part instead of inventing it.
 Style: clear and encouraging, short sentences, no long paragraphs. Markdown only, no HTML.${subjectNote(s)}`;
 }
 
@@ -80,7 +80,7 @@ Reply structure, with exactly these bold headings:
 **1. Pagrindinės formulės**: name the topic, then only the formulas, rules or properties this task needs, each in LaTeX with a one-line explanation. For multi-step tasks name the method and say in one sentence why it fits.
 **2. Pasitreniruok**: 3–5 simpler tasks using the same rules, from easiest to harder, with clean numbers, numbered; then **Atsakymai** with their answers.
 **3. Pilnas sprendimas**: solve the task step by step, one operation per step, each with a short reason. Final answer in a box: $$\\boxed{x = 4}$$ Finish with **Patikrinimas**: substitute back or verify another way; if the check fails, find and fix the mistake before replying.${extra}
-If the task has sub-parts a), b), c), solve each inside part 3. If the task text is unclear or incomplete, say which part instead of inventing it.
+If the task has sub-parts a), b), c), solve each inside part 3; if it has none, solve it as one whole task and never label anything "a)". If the task text is unclear or incomplete, say which part instead of inventing it.
 Style: clear and encouraging, short sentences, no long paragraphs. Markdown only, no HTML.`;
 }
 
@@ -182,7 +182,7 @@ const SOLVE_MAP_RULES = String.raw`You are the maths solver inside Opti, a study
    - "theory": the extra theory, 1–3 sentences: the rule and why it holds.
    - "steps": the extra solution, short steps in general form, replacing the rest of the main path.
    - Ids are short, lowercase, no spaces: "dzero", "sign-flip". Never two cases for the same idea; never repeat what the steps already say.
-6. **Parts ("parts").** One per exercise part. "label": just the part's letter or number ("a)", "b)", "1)"). "text": the part exactly as written, with LaTeX ("$x^2-5x+6=0$"). "case": the id of the case it uses, or "" when it follows the main steps. "key": one short line with the part's key numbers through the method (e.g. "$D=1$, $x=\\frac{5\\pm1}{2}$"), so the student can check their work. "answer": the final answer only.
+6. **Parts ("parts").** One per exercise part, only when the exercise really has parts written in it (a), b)… or 1), 2)…). An exercise without written parts is ONE whole exercise: put its whole text in "exercise" and return exactly one part with "label" "" and "text" "" (its "case", "key" and "answer" as usual); never invent "a)". "label": just the part's letter or number ("a)", "b)", "1)"). "text": the part exactly as written, with LaTeX ("$x^2-5x+6=0$"). "case": the id of the case it uses, or "" when it follows the main steps. "key": one short line with the part's key numbers through the method (e.g. "$D=1$, $x=\\frac{5\\pm1}{2}$"), so the student can check their work. "answer": the final answer only.
 7. **Check yourself before answering.** Verify every answer (substitute it back where possible). Every case's "step" must be a step id, every part's "case" must be "" or a case id, and every case should be used by at least one part.
 
 ## If something is wrong with the input
@@ -233,7 +233,7 @@ Every worked solution (the simple example and the full solution) is written the 
 1. **Duota** ("given"): every known quantity on its own line, symbol = value with its unit as written in the text. When the unit is not SI, convert it on the same line, showing the conversion: $v=270\\ \\text{km/h}=\\frac{270\\cdot1000}{3600}\\ \\text{m/s}=75\\ \\text{m/s}$. Quantities said in words go here too ("paleido iš rankų" → $v_0=0\\ \\text{m/s}$, "sustojo" → $v=0\\ \\text{m/s}$), and constants from tables ($g=9{,}8\\ \\text{m/s}^2$).
 2. A line, then **what to find** with "– ?": $t,\\ v$ – ?
 3. **Sprendimas**: when direction matters, first choose the coordinate axis and its origin in one sentence ("Koordinačių ašį $Oy$ nukreipkime vertikaliai aukštyn, pradžia – Žemės paviršiuje. Tada $g_y=-g$."). Then: the general formula → the formula rearranged for the unknown → the numbers substituted WITH units → the result with its unit. One formula per step.
-4. **Atsakymas**: the answers, with units, for every part ("a) 1,20 s; b) 11,8 m/s").
+4. **Atsakymas**: the answers, with units, for every part ("a) 1,20 s; b) 11,8 m/s"); for a whole exercise without parts just the answer ("1,20 s").
 
 Use the symbols of the Lithuanian textbook: $s$ or $\\Delta x$ (poslinkis/kelias), $v_0$, $v$, $a$, $t$, $x_0$, $x$, $h$, $g$, $F$, $m$, $p$, $E_k$, $E_p$, $A$, $N$, projections like $v_{0x}$, $a_x$, $g_y$. Number two bodies or two stages with indices: $v_1$, $v_2$, $t_1$, $t_2$.
 
@@ -248,8 +248,8 @@ Use the symbols of the Lithuanian textbook: $s$ or $\\Delta x$ (poslinkis/kelias
 
 ## How to build it
 
-1. **Read the exercise.** Find the condition and every part (a), b)…). If there are no parts, return one part with id "a" whose text is the question.
-2. **"exercise"**: only the condition, exactly as written, with LaTeX for numbers and units. The parts' own text goes into "parts". "parts": "id" "a", "label" "a)", "text" the part as written, "answer" its final answer with unit.
+1. **Read the exercise.** Find the condition and every part (a), b)…). Only parts written in the text count. If there are no parts, the exercise is ONE whole exercise: put its whole text in "exercise", return exactly one part with "label" "" and "text" "" (just its "answer"), leave every step's "part" "", and write the "answer" without "a)". Never invent "a)".
+2. **"exercise"**: only the condition, exactly as written, with LaTeX for numbers and units. The parts' own text goes into "parts". Each part: "id" "a", "label" "a)", "text" the part as written, "answer" its final answer with unit.
 3. **"example"**: a really, really simple exercise of the same kind (one unknown, round friendly numbers, no unit conversion trap unless conversion is the point). "text" is its condition. Solve it in the full Duota / – ? / Sprendimas / Atsakymas format (same fields as "solution"), in 2–4 steps.
 4. **"formulas"**: the 1–4 main formulas the exercise needs. For each: "tex" the formula; "name" what it is ("Tolygiai kintamo judėjimo greitis"); "meaning" 1–2 sentences on when it works and what it says; "symbols" every letter in it with its name and SI unit ("m/s"); "example" one line showing it used in the simple example with its numbers ("$a=\\frac{10-0}{5}=2\\ \\text{m/s}^2$").
 5. **"quantities"**: teach how to pull the physical quantities out of the exercise text.
@@ -312,7 +312,7 @@ export function physSplitPrompt(s: Subject, content: string, n: string, one: boo
 For each exercise return:
 - "label": its number or name as printed ("37", "2 uždavinys"), or "" if none.
 - "condition": the shared text before its parts, exactly as written, numbers and units in LaTeX inside single dollar signs ($7$ m, $270$ km/h). Every backslash doubled (JSON).
-- "parts": every sub-question (a), b), c)… or 1), 2)…, or separate questions in the text), in order: "label" like "a)", "text" exactly as written, in LaTeX the same way. An exercise with one question and no sub-parts has an empty "parts".
+- "parts": every sub-question (a), b), c)… or 1), 2)…, or separate questions in the text), in order: "label" like "a)", "text" exactly as written, in LaTeX the same way. An exercise with one question and no sub-parts has an empty "parts" (never make up "a)"); its whole text goes into "condition".
 Copy faithfully; never shorten or merge parts.` + subjectNote(s) + pageBlock(s, content) + noteLine(n);
 }
 
@@ -321,7 +321,9 @@ export function physPartPrompt(s: Subject, content: string, n: string, ex: { lab
   const all = [ex.condition, ...ex.parts.map((p) => `${p.label} ${p.text}`)].filter(Boolean).join("\n");
   const which = only.length && only.length < ex.parts.length
     ? `\n\nSolve ONLY part${only.length > 1 ? "s" : ""} ${only.map((p) => p.label).join(", ")} of this exercise. The other parts are solved separately: leave them out of "parts", the steps, "find" and the answer, but keep "exercise" as the whole condition. The simple example, the formulas, the quantities and the diagram are about these parts only.`
-    : "\n\nSolve this whole exercise.";
+    : ex.parts.length
+      ? "\n\nSolve this whole exercise."
+      : "\n\nSolve this whole exercise. It has NO parts: treat it as one whole exercise, with one part whose \"label\" and \"text\" are \"\", every step's \"part\" \"\", and no \"a)\" anywhere.";
   return PHYS_SOLVE_RULES.replace(/LANG/g, s.lang === "en" ? "English" : "Lithuanian") + subjectNote(s) + pageBlock(s, content) +
     `\n\nThe exercise${ex.label ? " " + ex.label : ""}, already read for you (trust this text; use the photos only for figures, tables and values it leaves out):\n<exercise>\n${all}\n</exercise>` + which + noteLine(n);
 }

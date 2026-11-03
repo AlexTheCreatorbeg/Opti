@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { mapToMd, splitExercise, type MapSlot, type SolveMap as MapData } from "@/lib/solveMap";
+import { isWhole, mapToMd, splitExercise, type MapSlot, type SolveMap as MapData } from "@/lib/solveMap";
 import Prose, { Maths } from "./Prose";
 import TutorChat from "./TutorChat";
 
@@ -15,6 +15,8 @@ type Drag =
 
 const RADIUS: Record<Kind, number> = { method: 30, case: 16, part: 9 };
 const KIND_NAME: Record<Kind, string> = { method: "General solution", case: "Special case", part: "Part" };
+// The bubble of an exercise without parts (its one part has no label).
+const WHOLE = "Exercise";
 const SIDE_KEY = "opti.solvemap.side";
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
@@ -33,7 +35,7 @@ function build(map: MapData) {
   add("method", "", "General solution", null, 0, 0);
   const ring = [
     ...map.cases.map((c) => ({ kind: "case" as const, id: c.id, label: c.label, kids: map.parts.filter((p) => p.case === c.id) })),
-    ...map.parts.filter((p) => !p.case).map((p) => ({ kind: "part" as const, id: p.id, label: p.label, kids: [] as typeof map.parts })),
+    ...map.parts.filter((p) => !p.case).map((p) => ({ kind: "part" as const, id: p.id, label: p.label || WHOLE, kids: [] as typeof map.parts })),
   ];
   const weight = (t: (typeof ring)[number]) => 1 + 0.7 * t.kids.length;
   const total = ring.reduce((s, t) => s + weight(t), 0) || 1;
@@ -49,7 +51,7 @@ function build(map: MapData) {
     const gap = n > 1 ? Math.min(0.55, (span * 0.85) / (n - 1)) : 0;
     t.kids.forEach((p, i) => {
       const a = mid + (i - (n - 1) / 2) * gap;
-      add("part", p.id, p.label, "c:" + t.id, Math.cos(a) * r2, Math.sin(a) * r2);
+      add("part", p.id, p.label || WHOLE, "c:" + t.id, Math.cos(a) * r2, Math.sin(a) * r2);
     });
   }
   return { nodes, links };
@@ -288,7 +290,7 @@ function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolea
             </div>
           )}
           {map.cases.length > 0 && <div className="smused"><span className="note">Special cases</span>{map.cases.map((c) => chip("c:" + c.id, c.label))}</div>}
-          <div className="smused"><span className="note">Parts</span>{map.parts.map((p) => chip("p:" + p.id, p.label))}</div>
+          <div className="smused"><span className="note">{isWhole(map.parts) ? "Your exercise" : "Parts"}</span>{map.parts.map((p) => chip("p:" + p.id, p.label || WHOLE))}</div>
         </>
       );
     }
@@ -302,7 +304,7 @@ function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolea
           {c.when && <div className="smhint"><b>When</b><Prose text={c.when} /></div>}
           {c.theory && <div className="smhint"><b>Additional theory</b><Prose text={c.theory} /></div>}
           {c.steps.length > 0 && <div className="smhint"><b>Specific solution</b><ol className="smsteps">{c.steps.map((x, i) => <li key={i}><Prose text={x} /></li>)}</ol></div>}
-          {parts.length > 0 && <div className="smused"><span className="note">Parts</span>{parts.map((p) => chip("p:" + p.id, p.label))}</div>}
+          {parts.length > 0 && <div className="smused"><span className="note">{isWhole(map.parts) ? "Your exercise" : "Parts"}</span>{parts.map((p) => chip("p:" + p.id, p.label || WHOLE))}</div>}
           <div className="smused"><span className="note">Back to</span>{chip("m", "General solution")}</div>
         </>
       );
@@ -313,8 +315,8 @@ function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolea
     const more = () => setShown((o) => ({ ...o, [p.id]: s + (s === 0 && !p.key ? 2 : 1) }));
     return (
       <>
-        <p className="eyebrow">Part {p.label}</p>
-        <h2><Maths text={p.text || p.label} /></h2>
+        <p className="eyebrow">{p.label ? `Part ${p.label}` : "Your exercise"}</p>
+        {p.label || p.text ? <h2><Maths text={p.text || p.label} /></h2> : <Prose text={map.exercise} />}
         <div className="smused"><span className="note">Solve it with</span>{chip("m", "General solution")}{c && chip("c:" + c.id, c.label)}</div>
         {s === 0 && <p className="note">Try it with the general solution first, then check yourself.</p>}
         {s >= 1 && p.key && <div className="smhint"><b>Key numbers</b><Prose text={p.key} /></div>}
