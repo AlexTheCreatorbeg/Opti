@@ -8,6 +8,7 @@
 // Claude returns it as JSON (see solveMapPrompt); SolveMap.tsx draws it.
 
 import { PART_HEAD } from "./solveParts";
+import { cleanWork, workToMd, type StepWork } from "./stepWork";
 
 export interface MapStep { id: string; label: string; text: string; example: string } // example: this step in the simple example
 export interface MapCase { id: string; label: string; step: string; when: string; theory: string; steps: string[] }
@@ -133,12 +134,14 @@ export function splitExercise(text: string): { condition: string; parts: { label
 // One map per exercise: picking several exercises gives several maps. map is null
 // while Claude writes it; err says why there is none.
 // exercise: the condition from Notion, shown before the map is ready.
-export interface MapSlot { task: string; exercise?: string; map: SolveMap | null; err?: string }
+// work: the same exercise with every step explained (lib/stepWork.ts), written alongside;
+// undefined while Claude writes it, null when there is none (workErr says why).
+export interface MapSlot { task: string; exercise?: string; map: SolveMap | null; err?: string; work?: StepWork | null; workErr?: string }
 
 // Saved maps as slots. Results saved before one map per exercise hold a single map.
 export function cleanSlots(x: unknown, task: string): MapSlot[] {
-  const raw = Array.isArray(x) ? x.map((r) => ({ task: s(rec(r).task) || task, map: cleanMap(rec(r).map) })) : [{ task, map: cleanMap(x) }];
-  return raw.filter((r): r is MapSlot => !!r.map);
+  const raw: MapSlot[] = Array.isArray(x) ? x.map((r) => ({ task: s(rec(r).task) || task, map: cleanMap(rec(r).map), work: cleanWork(rec(r).work) })) : [{ task, map: cleanMap(x), work: null }];
+  return raw.filter((r) => !!r.map);
 }
 
 const numbered = (steps: string[]) => steps.map((x, i) => `${i + 1}. ${x}`).join("\n");
@@ -146,7 +149,8 @@ const numbered = (steps: string[]) => steps.map((x, i) => `${i + 1}. ${x}`).join
 // The maps as one ordinary Solve answer, an "## exercise" heading over each when there are several.
 export function mapsToMd(slots: MapSlot[]): string {
   const done = slots.filter((x) => x.map);
-  return done.length === 1 ? mapToMd(done[0].map!) : done.map((x) => `## ${x.task}\n\n${mapToMd(x.map!)}`).join("\n\n");
+  const one = (x: MapSlot) => mapToMd(x.map!) + (x.work ? "\n\n" + workToMd(x.work, (p) => x.map!.parts.find((q) => q.id === p)?.label || p + ")") : "");
+  return done.length === 1 ? one(done[0]) : done.map((x) => `## ${x.task}\n\n${one(x)}`).join("\n\n");
 }
 
 // The map as an ordinary Solve answer, so Copy, the Notebook and the formulas
