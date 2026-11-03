@@ -89,15 +89,29 @@ export function cleanMap(x: unknown): SolveMap | null {
     .map((p) => ({ ...p, label: p.label || p.id + ")" }))
     .map((p) => ({ ...p, case: caseIds.has(p.case) ? p.case : "" }));
   if (!steps.length && !parts.length) return null;
+  // One part is no parts: the exercise is one whole, so it never shows as "a)".
+  const whole = parts.length === 1;
+  const exercise = whole ? joinWhole(s(o.exercise), parts[0].text) : s(o.exercise);
+  if (whole) parts[0] = { ...parts[0], label: "", text: "" };
   return {
     title: s(o.title) || "Solve map",
-    exercise: s(o.exercise),
+    exercise,
     method: { label: s(m.label) || "Metodas", example: s(m.example), exampleSteps: list(m.exampleSteps), idea: s(m.idea), formulas: list(m.formulas) },
     steps,
     cases,
     parts,
   };
 }
+
+// The exercise's condition with the question of its only "part" added back, so an
+// exercise without written parts reads as one whole.
+export function joinWhole(condition: string, question: string): string {
+  const q = question.trim();
+  return !q || condition.includes(q) ? condition.trim() : [condition.trim(), q].filter(Boolean).join(" ");
+}
+
+// A whole exercise (no parts) has one part without a label.
+export const isWhole = (parts: { label: string }[]) => parts.length === 1 && !parts[0].label;
 
 // The exercise split into its condition and its parts ("a) …", "b) …" or "1) …"),
 // for the exercise section while the map is still being written. A text with fewer
@@ -145,7 +159,7 @@ export function mapToMd(m: SolveMap): string {
   const cases = m.cases.map((c) => `### ${c.label}\n${c.when ? `*${c.when}*\n\n` : ""}${c.theory}${c.steps.length ? "\n\n" + numbered(c.steps) : ""}`).join("\n\n");
   return [
     PART_HEAD.exercise,
-    [m.exercise, ...m.parts.map((p) => `**${p.label}** ${p.text}`)].filter(Boolean).join("\n\n"),
+    [m.exercise, ...m.parts.filter((p) => p.label || p.text).map((p) => `**${p.label}** ${p.text}`)].filter(Boolean).join("\n\n"),
     "",
     PART_HEAD.formulas,
     `### ${m.method.label}`,
@@ -158,9 +172,9 @@ export function mapToMd(m: SolveMap): string {
     cases ? "\n" + cases : "",
     "",
     "**2. Practice hints**",
-    m.parts.map((p) => `- **${p.label}**: ${p.case ? m.cases.find((c) => c.id === p.case)?.label || "" : m.method.label}`).join("\n"),
+    m.parts.map((p) => `- ${p.label ? `**${p.label}**: ` : ""}${p.case ? m.cases.find((c) => c.id === p.case)?.label || "" : m.method.label}`).join("\n"),
     "",
     PART_HEAD.solution,
-    m.parts.map((p) => `### ${p.label}\n${p.key}\n\n**Atsakymas:** ${p.answer}`).join("\n\n"),
+    m.parts.map((p) => `${p.label ? `### ${p.label}\n` : ""}${p.key}\n\n**Atsakymas:** ${p.answer}`).join("\n\n"),
   ].join("\n");
 }
