@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CLAUDE_COPY, UiError, claudeErr, getJson, readStream } from "@/lib/client";
 import { photoError, readPhoto } from "@/lib/photos";
-import { READING_TOPICS, cardsPrompt, physPartPrompt, physSectionLine, physSolvePrompt, physSplitPrompt, conspectPrompt, exploreCardsPrompt, exploreConspectPrompt, extractTheory, learnPartPrompt, learnPrompt, materialLine, photoLine, solveMapPrompt, solvePartPrompt, stepWorkPrompt, readingPrompt, solvePrompt, vocabPrompt, type MaterialKind } from "@/lib/prompts";
+import { cardsPrompt, physPartPrompt, physSectionLine, physSolvePrompt, physSplitPrompt, conspectPrompt, exploreCardsPrompt, exploreConspectPrompt, extractTheory, learnPartPrompt, learnPrompt, materialLine, photoLine, solveMapPrompt, solvePartPrompt, stepWorkPrompt, solvePrompt, type MaterialKind } from "@/lib/prompts";
 import { cleanMap, cleanSlots, mapsToMd, splitExercise, type MapSlot } from "@/lib/solveMap";
 import { cleanWork } from "@/lib/stepWork";
 import { PHYS_SECTIONS, chunkParts, cleanPhys, joinSections, cleanPhysSlots, cleanSplit, physSlotsToMd, wholePhys, type PhysExercise, type PhysSlot } from "@/lib/physSolve";
@@ -21,6 +21,8 @@ import AddHomework, { type AddInput } from "./AddHomework";
 import { SaveToDeck } from "./CardSheets";
 import Dashboard from "./Dashboard";
 import DevLog from "./DevLog";
+import EngSolve from "./EngSolve";
+import { ENG_KEYS, ENG_SKILLS, type EngSkill } from "@/lib/engSolve";
 import Flashcards from "./Flashcards";
 import Homework from "./Homework";
 import Notebook from "./Notebook";
@@ -113,6 +115,8 @@ interface Result {
 const usesMap = (s: Subject) => s.kind === "calc" && subjectMode(s) === "school";
 // Physics homework is solved the textbook's way (Duota, Sprendimas, Atsakymas) with a diagram.
 const usesPhys = (s: Subject) => s.kind === "phys" && subjectMode(s) === "school";
+// English Solve is four skills: Vocabulary, Reading, Writing and Exercises (see EngSolve.tsx).
+const usesEng = (s: Subject) => s.kind === "eng" && subjectMode(s) === "school";
 // Lietuvių kalba gets a Poem button: poems learned by heart, kept on the Revise tab.
 const poemsOn = (s: Subject) => s.kind === "lt" && subjectMode(s) === "school";
 
@@ -169,8 +173,6 @@ const fromSaved = (r: SavedResult): Result => ({
 });
 const hasContent = (r: SavedResult) => !!(r.text || r.cards?.length || r.words?.length);
 
-const vocabText = (words: VocabWord[]) => words.map((w, i) => `${i + 1}. ${w.word} (${w.pos}): ${w.meaning} | LT: ${w.lt}\n   ${w.example}`).join("\n");
-const MAX_MATERIAL = 30000;
 
 interface Scan { from: "panel" | "side"; subject: SubjectCode | null; busy: boolean; text: string; bad: boolean }
 
@@ -245,8 +247,7 @@ export default function Opti() {
   const [ci, setCi] = useState(0);
   const [showAns, setShowAns] = useState(false);
   const [copyLbl, setCopyLbl] = useState("Copy");
-  const [material, setMaterial] = useState(""); // English tools: pasted or dropped text
-  const [dragOn, setDragOn] = useState(false);
+  const [engOpen, setEngOpen] = useState<EngSkill | null>(null); // English Solve, open on this skill
   const [pin, setPin] = useState<Pin | null>(init.pin); // exercise pinned on screen
   const [runNo, setRunNo] = useState(0); // a new answer starts the Solve workspace fresh
   const [wsOpen, setWsOpen] = useState(false); // the Solve workspace
@@ -254,6 +255,7 @@ export default function Opti() {
   const [layout, setLayout] = useState<Layout>(defLayout); // this solution's layout
   const [speed, setSpeed] = useState<Speed>(loadSpeed);
   const closeWs = useCallback(() => setWsOpen(false), []);
+  const closeEng = useCallback(() => setEngOpen(null), []);
 
   const [sessions, setSessions] = useState<Session[]>(init.sessions);
   const [active, setActiveState] = useState<Active | null>(init.active);
@@ -702,59 +704,6 @@ export default function Opti() {
     lastSolve.current = { subject: s.code, task: o.label, taskId: o.taskId, text };
   }
 
-  // English tools: they work from the material box (and attached photos), not from Notion tasks.
-  // `given` runs on a text Opti already has, e.g. Extract vocab on a reading it just wrote.
-  async function runEnglish(act: "vocab" | "reading", given?: string) {
-    if (busy) return;
-    const s = subjectByCode("ENG")!;
-    const mat = (given ?? material).trim();
-    const pics = given != null || current !== "ENG" ? [] : photos;
-    const n = given != null ? "" : note.trim();
-    setOffer(null);
-    setRunNo((n) => n + 1);
-    setRes({ subject: s.code, act, title: s.code + " · " + TITLES[act], task: "", writing: [], view: null, text: "", cards: [], words: [], err: "", tnote: "", status: "" });
-    if (!svc) return patch({ err: "Still connecting. Wait a few seconds and try again." });
-    if (!svc.claude) return patch({ err: CLAUDE_COPY.no_key });
-    if (act === "vocab" && !mat && !pics.length) return patch({ err: "Paste or drop some English material in the box first: a text, a .txt file or a photo of the page." });
-    setBusy(true);
-    scrollTo(resultRef.current, "start");
-    const web = act === "reading" && !mat && !pics.length;
-    const label = web ? "Random reading" : mat ? mat.replace(/\s+/g, " ").slice(0, 60) + (mat.length > 60 ? "…" : "") : "Material from photo";
-    const media = { images: pics.map((p) => ({ data: p.data, mediaType: p.mediaType })) };
-    try {
-      patch({
-        tnote: startTimer(s, act, label, []),
-        status: web ? "Finding a real story on the web and writing your reading… this can take a minute or two." : act === "vocab" ? "Picking out the hard words…" : "Writing a reading like yours… this can take a minute.",
-      });
-      if (act === "reading") {
-        const topic = READING_TOPICS[Math.floor(Math.random() * READING_TOPICS.length)];
-        const text = await streamAnswer({ prompt: readingPrompt(mat, n, topic, pics.length > 0), ...media, web });
-        if (text == null) return;
-        const head = text.match(/^#\s+(.+)$/m)?.[1]?.trim();
-        const title = s.code + " · " + TITLES.reading + (head ? " · " + head : "");
-        patch({ title });
-        saveResult({ subject: s.code, act, task: head || label, title, text, cards: null });
-        return;
-      }
-      const ctl = new AbortController();
-      ctlRef.current = ctl;
-      const r = await fetch("/api/claude/json", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "vocab", prompt: vocabPrompt(mat, n), ...media }), signal: ctl.signal });
-      if (r.status === 401) location.replace("/login");
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) return patch({ err: claudeErr(j.code) });
-      const words: VocabWord[] = (Array.isArray(j.data?.words) ? j.data.words : []).filter((w: VocabWord) => w && w.word && w.meaning);
-      if (!words.length) return patch({ err: "Claude found no hard words in this. Try a longer or harder text." });
-      const title = s.code + " · " + TITLES.vocab + (j.data.title ? " · " + j.data.title : "");
-      patch({ title, words, view: "vocab", text: vocabText(words) });
-      saveResult({ subject: s.code, act, task: j.data.title || label, title, text: null, cards: null, words });
-    } catch (e) {
-      if ((e as Error).name !== "AbortError") patch({ err: "Something went wrong. Try again." });
-    } finally {
-      patch({ status: "" });
-      setBusy(false);
-    }
-  }
-
   // Turns the word list into flashcards on the spot (no second Claude call).
   function vocabToCards() {
     if (!res?.words.length) return;
@@ -769,21 +718,9 @@ export default function Opti() {
       setOffer({ note: { subject: "ENG", kind: "cards", title: ntitle, taskId: null, cards }, text: `Save these ${cards.length} vocab flashcards to your ENG Notebook in Notion?`, state: "ask" });
   }
 
-  // Material dropped or pasted on the English tools box: text goes in, photos join Attached photos.
-  async function takeMaterial(files: File[], text: string) {
-    setPhotoErr("");
-    const imgs = files.filter((f) => f.type.startsWith("image/"));
-    const txts = files.filter((f) => f.type.startsWith("text/") || /\.(txt|md)$/i.test(f.name));
-    const add = (t: string) => setMaterial((m) => ((m ? m + "\n\n" : "") + t).slice(0, MAX_MATERIAL));
-    if (!files.length && text.trim()) add(text.trim());
-    for (const f of txts) add((await f.text()).trim());
-    if (imgs.length) await attachPhotos(imgs);
-    if (files.length && !imgs.length && !txts.length) setPhotoErr("Opti reads photos and .txt files. For a PDF or Word file, copy the text and paste it into the box.");
-  }
-
   // mat: material from the Add sheet, worked on instead of the Notion homework.
   async function runAction(act: Act, code = current, n = note.trim(), chosenIds = taskSel, known?: TaskRow[], mat?: { kind: MaterialKind; text: string; photos: Photo[] }) {
-    if (act === "vocab" || act === "reading") return runEnglish(act);
+    if (act === "vocab" || act === "reading") return; // the old English tools, now inside English Solve
     const s = code ? byCode(code) : null;
     if (busy || !s) return;
     const pics = mat ? mat.photos : code === current ? photos : [];
@@ -1524,7 +1461,21 @@ export default function Opti() {
               </div>
               )}
 
-              {cur.features.includes("solve") && featureBtn("solve", true)}
+              {cur.features.includes("solve") && (usesEng(cur) ? (
+                <div className="act hero enhero">
+                  <span className="tag">Main feature</span>
+                  <b>Solve</b>
+                  <small>English in four skills. Pick one:</small>
+                  <div className="enskills">
+                    {ENG_SKILLS.map((k) => (
+                      <button key={k.key} type="button" className="enskill" disabled={busy} onClick={() => { lsSet(ENG_KEYS.skill, k.key); setEngOpen(k.key); }}>
+                        <b>{k.name}<span className="go" aria-hidden="true">→</span></b>
+                        <small>{k.desc}</small>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : featureBtn("solve", true))}
 
               {(curMore.length > 0 || poemsOn(cur)) && (
                 <div className={"acts" + ((curMore.length + (poemsOn(cur) ? 1 : 0)) % 2 ? "" : " two")}>
@@ -1533,45 +1484,6 @@ export default function Opti() {
                 </div>
               )}
               {poemsOn(cur) && <button className="linkbtn" type="button" style={{ alignSelf: "flex-start" }} onClick={() => goTab("poems")}>Open my poems</button>}
-
-              {cur.code === "ENG" && (
-                <div
-                  className={"engtools" + (dragOn ? " drag" : "")}
-                  onDragOver={(e) => { e.preventDefault(); setDragOn(true); }}
-                  onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOn(false); }}
-                  onDrop={(e) => { e.preventDefault(); setDragOn(false); takeMaterial(Array.from(e.dataTransfer.files || []), e.dataTransfer.getData("text/plain")); }}
-                >
-                  <div>
-                    <h3>English tools</h3>
-                    <p className="note">Paste English material below, or drop a page photo or a .txt file on this box. Photos also count from Attached photos.</p>
-                  </div>
-                  <textarea
-                    className="field area"
-                    aria-label="English material"
-                    placeholder="Paste a text, article or exam reading here…"
-                    value={material}
-                    maxLength={MAX_MATERIAL}
-                    onChange={(e) => setMaterial(e.target.value)}
-                    onPaste={(e) => {
-                      const imgs = Array.from(e.clipboardData.files || []).filter((f) => f.type.startsWith("image/"));
-                      if (imgs.length) { e.preventDefault(); takeMaterial(imgs, ""); }
-                    }}
-                  />
-                  {(material || photos.length > 0) && (
-                    <p className="note">
-                      Using {material ? `${material.trim().split(/\s+/).length} words of text` : ""}{material && photos.length ? " and " : ""}{photos.length ? `${photos.length} ${photos.length === 1 ? "photo" : "photos"}` : ""}.{" "}
-                      {material && <button className="linkbtn" type="button" onClick={() => setMaterial("")}>Clear text</button>}
-                    </p>
-                  )}
-                  <div className="acts two">
-                    <button className="act" type="button" disabled={busy} onClick={() => runEnglish("vocab")}><b>Extract vocab</b><small>The hard words in your material with meanings, Lithuanian translations and examples. Then make flashcards.</small></button>
-                    <button className="act" type="button" disabled={busy} onClick={() => runEnglish("reading")}>
-                      <b>Custom reading</b>
-                      <small>{material.trim() || photos.length ? "A new reading like your material, with tasks and answers" : "No material: a reading about a real story from the web, with tasks and answers"}</small>
-                    </button>
-                  </div>
-                </div>
-              )}
 
               {!explore && <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <label className="lbl" htmlFor="note">Anything to add? <span style={{ color: "var(--muted)", fontWeight: 400 }}>(optional, e.g. &quot;only part b&quot; or &quot;explain simpler&quot;)</span></label>
@@ -1615,9 +1527,6 @@ export default function Opti() {
                   {!busy && res.view === "vocab" && <button className="btn sm" type="button" onClick={vocabToCards}>Make flashcards</button>}
                   {!busy && res.view === "cards" && res.cards.length > 0 && <button className="btn sm" type="button" onClick={() => setToDeck(true)}>Add to deck</button>}
                   {!busy && res.view === "cards" && res.words.length > 0 && <button className="btn ghost sm" type="button" onClick={() => patch({ view: "vocab" })}>Word list</button>}
-                  {!busy && res.act === "reading" && res.view === "answer" && res.text && (
-                    <button className="btn ghost sm" type="button" onClick={() => runEnglish("vocab", res.text.split(/\n##\s+Tasks/i)[0])}>Extract vocab from this</button>
-                  )}
                   {!busy && res.text && <button className="btn ghost sm" type="button" onClick={copy}>{copyLbl}</button>}
                   {busy && <button className="btn ghost sm" type="button" onClick={() => ctlRef.current?.abort()}>Stop</button>}
                 </div>
@@ -1702,6 +1611,24 @@ export default function Opti() {
           }}
         />
       )}
+      {engOpen && (() => {
+        const eng = subjectByCode("ENG")!;
+        const list = subjTasks(eng.code);
+        const ticked = list.filter((t) => taskSel.includes(t.id));
+        const hw = ticked.length ? (ticked.length === 1 ? `"${ticked[0].title}"` : `your ${ticked.length} ticked tasks`) : defaultTask(list) ? `"${defaultTask(list)!.title}"` : "";
+        return (
+          <EngSolve
+            start={engOpen}
+            photos={current === eng.code ? photos : []}
+            homework={hw}
+            claudeOk={!!svc?.claude}
+            onTimer={(label) => { startTimer(eng, "solve", label, []); }}
+            onStudy={(deck) => { setEngOpen(null); studyDeck(deck); }}
+            onExercises={(mat, n) => { setEngOpen(null); runAction("solve", eng.code, n, taskSel, undefined, mat ? { kind: "homework", text: mat.text, photos: mat.photos } : undefined); }}
+            onClose={closeEng}
+          />
+        );
+      })()}
       {wsOpen && res && res.act === "solve" && res.maps !== undefined && inMode(res.subject) && (
         <SolveMap
           key={runNo}

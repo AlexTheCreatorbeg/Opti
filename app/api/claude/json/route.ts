@@ -4,6 +4,7 @@ import { TIMETABLE_PROMPT } from "@/lib/prompts";
 import { PHYS_SECTIONS, PHYS_SPLIT_SCHEMA, physSchema, type PhysSection } from "@/lib/physSolve";
 import { SOLVE_MAP_SCHEMA } from "@/lib/solveMap";
 import { STEP_WORK_SCHEMA } from "@/lib/stepWork";
+import { ESSAY_CHECK_SCHEMA } from "@/lib/engSolve";
 
 // Vercel's free plan stops a request after 300 s (its maximum); long Claude answers need all of it.
 export const maxDuration = 300;
@@ -157,6 +158,7 @@ const SCHEMAS = {
     required: ["title", "author", "about", "help"],
     additionalProperties: false,
   },
+  essaycheck: ESSAY_CHECK_SCHEMA,
   timetable: {
     type: "object",
     properties: {
@@ -196,7 +198,7 @@ const SCHEMAS = {
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
 type ImageType = (typeof IMAGE_TYPES)[number];
 
-// One JSON answer: flashcards, an English word list, homework grouped into topics, a theory
+// One JSON answer: flashcards, an English word list, an essay paragraph checked, homework grouped into topics, a theory
 // note from material or names for notes from a prompt, a poem read off photos or memory
 // hints for one, or a timetable from a photo.
 export async function POST(req: Request) {
@@ -213,7 +215,7 @@ export async function POST(req: Request) {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     const sec = (b.section && Object.hasOwn(PHYS_SECTIONS, b.section) ? b.section : "work") as PhysSection;
     schema = b.kind === "solvemap" ? SOLVE_MAP_SCHEMA : b.kind === "stepwork" ? STEP_WORK_SCHEMA : b.kind === "physsplit" ? PHYS_SPLIT_SCHEMA : physSchema(sec);
-  } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "words" || b.kind === "vocab" || b.kind === "topics" || b.kind === "theory" || b.kind === "names" || b.kind === "poem" || b.kind === "poemhelp") && typeof b.prompt === "string") {
+  } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "words" || b.kind === "vocab" || b.kind === "topics" || b.kind === "theory" || b.kind === "names" || b.kind === "poem" || b.kind === "poemhelp" || b.kind === "essaycheck") && typeof b.prompt === "string") {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     schema = SCHEMAS[b.kind];
   } else if (b.kind === "timetable" && typeof b.image === "string" && IMAGE_TYPES.includes(b.mediaType as ImageType)) {
