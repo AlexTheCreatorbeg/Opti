@@ -13,12 +13,12 @@ import { SaveToDeck, Sheet } from "./CardSheets";
 import Prose from "./Prose";
 import { useArmed } from "./useArmed";
 
-// The Notebook is the theory library: theory saved from homework (formulas after a Solve,
+// The Notebook is the theory library: theory saved from homework (written by itself when a Solve is finished,
 // conspects), theory written from material added here, plus solutions and what the Revise
 // tab made for tests. A theory note can become flashcards and be pinned to a test, where it
 // shows on the test's page and goes into its review.
 
-const EMPTY = "Nothing saved yet. Press Add material to put theory from a photo or text here. After a Conspect, or when you press Finished on a Solve task, Opti offers to save the theory here too. Everything is in the Notebook database in Notion.";
+const EMPTY = "Nothing saved yet. When you press Finished on a Solve task, Opti writes its theory here by itself: formulas, theory and the method. You can also press Add material to put theory from a photo or text here. Everything is in the Notebook database in Notion.";
 const PILL: Record<NoteKind, string> = { formulas: "kf", conspect: "kc", cards: "kk", solution: "ks", review: "kr", mock: "km", theory: "kt" };
 const KINDS: NoteKind[] = ["theory", "formulas", "conspect", "cards", "solution", "review", "mock"];
 
@@ -110,7 +110,7 @@ function NoteItem({ n, p }: { n: NoteRow; p: Props }) {
       const ids = on ? t.noteIds.concat(n.id) : t.noteIds.filter((id) => id !== n.id);
       const u = await postJson("/api/tests/" + t.id, { noteIds: ids }, "PATCH");
       p.onTests((cur) => cur.map((x) => (x.id === t.id ? (u.test as TestRow) : x)));
-      setMsg(on ? `Pinned to ${t.name}. It shows under Review on the test's page and goes into its review.` : `Unpinned from ${t.name}.`);
+      setMsg(on ? `Pinned to ${t.name}. It is now part of what the test is built from.` : `Unpinned from ${t.name}.`);
       setPanel("");
       setPinTo("");
     } catch (e) {

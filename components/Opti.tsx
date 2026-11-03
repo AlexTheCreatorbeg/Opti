@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CLAUDE_COPY, UiError, claudeErr, getJson, readStream } from "@/lib/client";
+import { CLAUDE_COPY, UiError, claudeErr, getJson, postJson, readStream } from "@/lib/client";
 import { photoError, readPhoto } from "@/lib/photos";
-import { cardsPrompt, physPartPrompt, physSectionLine, physSolvePrompt, physSplitPrompt, conspectPrompt, exploreCardsPrompt, exploreConspectPrompt, extractTheory, learnPartPrompt, learnPrompt, materialLine, photoLine, solveMapPrompt, solvePartPrompt, stepWorkPrompt, solvePrompt, type MaterialKind } from "@/lib/prompts";
+import { cardsPrompt, physPartPrompt, physSectionLine, physSolvePrompt, physSplitPrompt, conspectPrompt, exploreCardsPrompt, exploreConspectPrompt, learnPartPrompt, learnPrompt, materialLine, photoLine, solveMapPrompt, solvePartPrompt, stepWorkPrompt, solvePrompt, solveTheoryPrompt, type MaterialKind } from "@/lib/prompts";
 import { cleanMap, cleanSlots, mapsToMd, splitExercise, type MapSlot } from "@/lib/solveMap";
 import { cleanWork } from "@/lib/stepWork";
 import { PHYS_SECTIONS, chunkParts, cleanPhys, joinSections, cleanPhysSlots, cleanSplit, physSlotsToMd, wholePhys, type PhysExercise, type PhysSlot } from "@/lib/physSolve";
@@ -15,8 +15,8 @@ import { ACT_NAME, FEATURES, MODES, SUBJECTS, TITLES, featureInfo, findSubject, 
 import { clock, dayKey } from "@/lib/time";
 import { cleanTT, type Day } from "@/lib/timetable";
 import { daysUntil as daysUntilOf, isUpcoming, whenText } from "@/lib/tests";
-import { nameNotes } from "@/lib/notebook";
-import { elapsed, type Active, type Card, type Note, type NoteRow, type Offer, type Photo, type SavedResult, type Session, type TaskRow, type TaskStatus, type TestRow, type EventRow, type FoundExercise, type VocabWord } from "@/lib/types";
+import { cleanTitle, nameNotes } from "@/lib/notebook";
+import { THEORY_KINDS, elapsed, type Active, type Card, type Note, type NoteRow, type Offer, type Photo, type SavedResult, type Session, type TaskRow, type TaskStatus, type TestRow, type EventRow, type FoundExercise, type VocabWord } from "@/lib/types";
 import AddHomework, { type AddInput } from "./AddHomework";
 import { SaveToDeck } from "./CardSheets";
 import Dashboard from "./Dashboard";
@@ -41,21 +41,8 @@ import Timetable from "./Timetable";
 import Calendar from "./Calendar";
 import { useArmed } from "./useArmed";
 
-// "59 psl., 11" or "59 psl., 11, 12" — groups exercises by textbook page.
 // The language a subject's notes are named in.
 const noteLang = (s: Subject): "lt" | "en" => (s.lang === "en" || s.kind === "eng" ? "en" : "lt");
-
-function exerciseRef(rows: TaskRow[]) {
-  const byPage = new Map<string, string[]>();
-  for (const t of rows) {
-    const ex = (t.exercise || "").trim();
-    if (!ex && t.page == null) continue;
-    const key = t.page != null ? `${t.page} psl.` : "";
-    byPage.set(key, [...(byPage.get(key) || []), ...(ex ? [ex] : [])]);
-  }
-  return [...byPage].map(([pg, exs]) => [pg, exs.join(", ")].filter(Boolean).join(", ")).join("; ");
-}
-
 
 type Tab = "home" | "subjects" | "revise" | "notes" | "stats" | "timetable" | "settings";
 // The rail's tabs. Explore has no timetable or tests (Revise is just flashcards there), and calls its subjects topics.
@@ -1056,26 +1043,32 @@ export default function Opti() {
     }
     const ls = lastSolve.current;
     if (status === "done" && a.act === "solve" && ls && ls.subject === a.subject) {
-      const md = extractTheory(ls.text);
-      const rows = ids.map((id) => tasks?.find((t) => t.id === id)).filter((t): t is TaskRow => !!t);
-      const ref = exerciseRef(rows);
       const s = byCode(a.subject);
-      // The Notebook names the theory, never the page and exercise it came from.
-      (async () => {
-        const [title] = await nameNotes([{ subject: a.subject, md: md || ls.text, title: rows.length === 1 ? rows[0].title : ls.task }], s ? noteLang(s) : "lt");
-        const name = (title || (rows.length === 1 ? rows[0].title : "") || ls.task).slice(0, 120);
-        if (!notes?.some((x) => x.kind === "solution" && !!ls.taskId && x.taskId === ls.taskId)) keepSolution({ subject: a.subject, kind: "solution", title: name, taskId: ls.taskId, md: ls.text.slice(0, 60000) });
-        if (md && !hasNote(a.subject, "formulas", name))
-          setOffer({ note: { subject: a.subject, kind: "formulas", title: name, taskId: ls.taskId, md }, text: `Nice work. Save the key formulas and rules of "${name}"${ref ? ` (from ${ref})` : ""} to your ${a.subject} Notebook?`, state: "ask" });
-      })();
+      if (s) void autoTheory(s, ls);
     }
   }
 
-  // A finished solution is saved quietly, linked to its task, so tests on the Revise tab can use it.
-  function keepSolution(note: { subject: SubjectCode; kind: "solution"; title: string; taskId: string | null; md: string }) {
-    getJson("/api/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(note) })
-      .then((j) => setNotes((cur) => [j.note as NoteRow, ...(cur || [])]))
-      .catch(() => {});
+  // Pressing Finished on a Solve writes its conspect straight into the Notebook: only the
+  // formulas, the theory and the essential method, named by the theory. Nothing to accept.
+  const retryTheory = useRef<(() => void) | null>(null);
+  async function autoTheory(s: Subject, ls: { subject: SubjectCode; task: string; taskId: string | null; text: string }) {
+    if (ls.taskId && notes?.some((x) => x.taskId === ls.taskId && THEORY_KINDS.includes(x.kind))) return;
+    retryTheory.current = () => void autoTheory(s, ls);
+    const note = { subject: s.code, kind: "theory" as const, title: "", taskId: ls.taskId };
+    setOffer({ note, text: `Writing the theory of this exercise into your ${s.code} Notebook…`, state: "saving" });
+    try {
+      const have = (notes || []).filter((x) => x.subject === s.code && THEORY_KINDS.includes(x.kind)).map((x) => x.title);
+      const j = await postJson("/api/claude/json", { kind: "theory", prompt: solveTheoryPrompt(s, ls.task, ls.text, have) });
+      const md = String(j.data?.md || "").trim();
+      if (!md) throw new UiError("Claude found no theory in this solution.");
+      const title = (String(j.data?.title || "").replace(/\s+/g, " ").trim() || cleanTitle(ls.task) || ls.task).slice(0, 120);
+      const saved = await postJson("/api/notes", { ...note, title, md });
+      setNotes((cur) => [saved.note as NoteRow, ...(cur || [])]);
+      retryTheory.current = null;
+      setOffer({ note: { ...note, title, md }, text: `Saved "${title}" to your ${s.code} Notebook: formulas, theory and the method.`, state: "saved" });
+    } catch (e) {
+      setOffer({ note, text: (e instanceof UiError ? e.message + " " : "") + "The theory wasn't saved to the Notebook.", state: "failed" });
+    }
   }
 
   // Revise tab: studying for a test times it like any task.
@@ -1113,6 +1106,7 @@ export default function Opti() {
 
   async function acceptOffer() {
     if (!offer || offer.state === "saving" || offer.state === "saved") return;
+    if (offer.state === "failed" && retryTheory.current && offer.note.kind === "theory" && !offer.note.md) return retryTheory.current();
     const o = offer.note;
     setOffer({ ...offer, state: "saving", text: "Saving to Notion…" });
     try {
