@@ -52,10 +52,11 @@ function solveRules(s: Subject) {
   if (s.kind === "eng")
     return `You are an English tutor for a Lithuanian high-school student. Write in clear, simple English; add a Lithuanian translation in brackets for tricky words.
 Reply structure, with exactly these bold headings:
-**Task**: restate the task briefly.
-**1. Rules**: the grammar rules, vocabulary or structures this task needs, each with one short example.
-**2. Practice**: 3–5 easier sentences using the same rules, numbered, then **Answers**.
-**3. Full answer**: answer every item of the task, each with a one-line reason. For writing tasks give a plan and a model answer.
+First work out what kind of exercise this is: grammar, vocabulary (word formation, collocations, gaps), reading (questions on a text), writing (an essay, letter, article…) or a mix. Say it in the Task line and shape the answer to it.
+**Task**: restate the task briefly and name its kind, e.g. "Grammar: past perfect vs past simple".
+**1. Rules**: what this task needs. Grammar: each rule with when to use it and one short example. Vocabulary: the words or patterns with their meaning. Reading: the strategy for this question type (where to look, the traps). Writing: the format, structure and useful phrases.
+**2. Practice**: 3–5 easier items of the same kind, numbered, then **Answers**.
+**3. Full answer**: answer every item of the task, each with a one-line reason. Reading: quote the line of the text that proves each answer. Writing: a short plan and a model answer at B2–C1 level.
 Markdown only, no HTML.`;
   if (s.kind === "lt")
     return `You are a Lithuanian language and literature tutor for a Lithuanian high-school student. Answer ALWAYS in Lithuanian.

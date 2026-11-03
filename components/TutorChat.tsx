@@ -17,13 +17,14 @@ const ASKS = {
   en: ["Explain the exercise simply", "Give me a hint", "Explain the first step", "Show me the full solution"],
 };
 
-export default function TutorChat({ subject, lang, chatKey, exercise, solution, ready }: {
+export default function TutorChat({ subject, lang, chatKey, exercise, solution, ready, asks }: {
   subject: string;
   lang: "lt" | "en";
   chatKey: string; // one chat per exercise
   exercise: string;
   solution: string;
   ready: boolean; // false until the exercise text is known
+  asks?: string[]; // the quick questions, when the usual ones don't fit
 }) {
   const [open, setOpen] = useState(false);
   const [chats, setChats] = useState<Record<string, Msg[]>>({});
@@ -101,7 +102,7 @@ export default function TutorChat({ subject, lang, chatKey, exercise, solution, 
           <div className="tutorhi">
             <p>Hi! I&apos;m your tutor for this exercise. Ask about anything you don&apos;t get, ask for a hint, or ask for the whole solution.</p>
             <div className="tutorasks">
-              {ASKS[lang].map((a) => <button key={a} type="button" className="fchip" disabled={!ready || busy} onClick={() => send(a)}>{a}</button>)}
+              {(asks || ASKS[lang]).map((a) => <button key={a} type="button" className="fchip" disabled={!ready || busy} onClick={() => send(a)}>{a}</button>)}
             </div>
             {!ready && <p className="note">Wait until the exercise is read…</p>}
           </div>
