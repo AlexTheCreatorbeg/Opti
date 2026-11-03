@@ -5,7 +5,7 @@ import { CLAUDE_COPY, UiError, claudeErr, getJson, readStream } from "@/lib/clie
 import { photoError, readPhoto } from "@/lib/photos";
 import { READING_TOPICS, cardsPrompt, physPartPrompt, physSectionLine, physSolvePrompt, physSplitPrompt, conspectPrompt, exploreCardsPrompt, exploreConspectPrompt, extractTheory, learnPartPrompt, learnPrompt, materialLine, photoLine, solveMapPrompt, solvePartPrompt, readingPrompt, solvePrompt, vocabPrompt, type MaterialKind } from "@/lib/prompts";
 import { cleanMap, cleanSlots, mapsToMd, splitExercise, type MapSlot } from "@/lib/solveMap";
-import { PHYS_SECTIONS, chunkParts, cleanPhys, joinSections, cleanPhysSlots, cleanSplit, physSlotsToMd, type PhysExercise, type PhysSlot } from "@/lib/physSolve";
+import { PHYS_SECTIONS, chunkParts, cleanPhys, joinSections, cleanPhysSlots, cleanSplit, physSlotsToMd, wholePhys, type PhysExercise, type PhysSlot } from "@/lib/physSolve";
 import { loadCache } from "@/lib/cardSync";
 import { KEYS, lsGet, lsSet, newId } from "@/lib/storage";
 import { loadDefaultLayout, loadSpeed, sameLayout, saveDefaultLayout, saveSpeed, type Layout, type Speed } from "@/lib/layout";
@@ -634,7 +634,8 @@ export default function Opti() {
         try { exs = cleanSplit(await ask("physsplit", job.splitPrompt, job.media)); } catch (e) { fail(e, "reading the exercise"); }
       }
       // Couldn't read it apart: solve it whole, as before.
-      if (!exs.length) return [{ task: job.task, exercise: job.exercise, prompt: job.wholePrompt }];
+      // whole: the piece is a whole exercise, so one part means no parts at all.
+      if (!exs.length) return [{ task: job.task, exercise: job.exercise, prompt: job.wholePrompt, whole: true }];
       const several = exs.length > 1;
       return exs.flatMap((ex) => {
         const chunks = chunkParts(ex.parts);
@@ -643,6 +644,7 @@ export default function Opti() {
           task: chunks.length > 1 ? `${name} · ${only.map((p) => p.label.replace(/\)$/, "")).join(", ")}` : name,
           exercise: [ex.condition, ...only.map((p) => `${p.label} ${p.text}`)].filter(Boolean).join("\n\n"),
           prompt: physPartPrompt(s, job.content, job.note, ex, only) + job.extra,
+          whole: !ex.parts.length,
         }));
       });
     }));
@@ -652,6 +654,7 @@ export default function Opti() {
 
     // 2. Every piece solved at the same time.
     const prompts = pieces.flat().map((x) => x.prompt);
+    const wholes = pieces.flat().map((x) => x.whole);
     await Promise.all(rows.map(async (row, i) => {
       let x: Partial<PhysSlot>;
       try {
@@ -661,7 +664,8 @@ export default function Opti() {
         const got = await Promise.allSettled(secs.map(([sec, what]) => ask("physsolve", prompts[i] + physSectionLine(what), o.jobs[row.job].media, sec)));
         const work = got[secs.findIndex(([k]) => k === "work")];
         if (work.status === "rejected") throw work.reason;
-        const sol = cleanPhys(joinSections(got.flatMap((g) => (g.status === "fulfilled" ? [g.value as Record<string, unknown>] : []))));
+        const raw = cleanPhys(joinSections(got.flatMap((g) => (g.status === "fulfilled" ? [g.value as Record<string, unknown>] : []))));
+        const sol = raw && wholes[i] ? wholePhys(raw) : raw;
         x = sol ? { sol } : { err: "Claude couldn't solve this one. Try a clearer photo, or name the exercise in the box." };
       } catch (e) {
         x = { err: fail(e, "this part") };
