@@ -126,8 +126,8 @@ export interface MapSlot { task: string; exercise?: string; map: SolveMap | null
 
 // Saved maps as slots. Results saved before one map per exercise hold a single map.
 export function cleanSlots(x: unknown, task: string): MapSlot[] {
-  const raw = Array.isArray(x) ? x.map((r) => ({ task: s(rec(r).task) || task, map: cleanMap(rec(r).map), work: cleanWork(rec(r).work) })) : [{ task, map: cleanMap(x), work: null }];
-  return raw.filter((r): r is MapSlot => !!r.map);
+  const raw: MapSlot[] = Array.isArray(x) ? x.map((r) => ({ task: s(rec(r).task) || task, map: cleanMap(rec(r).map), work: cleanWork(rec(r).work) })) : [{ task, map: cleanMap(x), work: null }];
+  return raw.filter((r) => !!r.map);
 }
 
 const numbered = (steps: string[]) => steps.map((x, i) => `${i + 1}. ${x}`).join("\n");
