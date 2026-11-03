@@ -4,6 +4,7 @@ import { TIMETABLE_PROMPT } from "@/lib/prompts";
 import { PHYS_SECTIONS, PHYS_SPLIT_SCHEMA, physSchema, type PhysSection } from "@/lib/physSolve";
 import { SOLVE_MAP_SCHEMA } from "@/lib/solveMap";
 import { STEP_WORK_SCHEMA } from "@/lib/stepWork";
+import { MATH_DIAGRAM_SCHEMA } from "@/lib/mathDiagram";
 import { ESSAY_CHECK_SCHEMA } from "@/lib/engSolve";
 import { SELF_TEST_SCHEMA } from "@/lib/selfTest";
 
@@ -207,16 +208,16 @@ export async function POST(req: Request) {
   if (!hasClaudeKey()) return Response.json({ code: "no_key" }, { status: 503 });
   const b = (await req.json().catch(() => ({}))) as { kind?: string; section?: string; prompt?: string; image?: string; mediaType?: string; images?: unknown; pagePhotos?: unknown; effort?: string };
   // Solve Map and Physics Solve follow Solve's speed setting; naming notes is quick; everything else thinks at "medium".
-  const solve = b.kind === "solvemap" || b.kind === "physsolve" || b.kind === "stepwork";
+  const solve = b.kind === "solvemap" || b.kind === "physsolve" || b.kind === "stepwork" || b.kind === "mathdiagram";
   // Reading a physics exercise into its parts (physsplit) is quick too.
   const effort = solve && (b.effort === "low" || b.effort === "high") ? b.effort : b.kind === "names" || b.kind === "physsplit" ? "low" : "medium";
 
   let content: UserContent;
-  let schema: (typeof SCHEMAS)[keyof typeof SCHEMAS] | typeof SOLVE_MAP_SCHEMA | typeof STEP_WORK_SCHEMA | ReturnType<typeof physSchema> | typeof PHYS_SPLIT_SCHEMA;
+  let schema: (typeof SCHEMAS)[keyof typeof SCHEMAS] | typeof SOLVE_MAP_SCHEMA | typeof STEP_WORK_SCHEMA | typeof MATH_DIAGRAM_SCHEMA | ReturnType<typeof physSchema> | typeof PHYS_SPLIT_SCHEMA;
   if ((solve || b.kind === "physsplit") && typeof b.prompt === "string") {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     const sec = (b.section && Object.hasOwn(PHYS_SECTIONS, b.section) ? b.section : "work") as PhysSection;
-    schema = b.kind === "solvemap" ? SOLVE_MAP_SCHEMA : b.kind === "stepwork" ? STEP_WORK_SCHEMA : b.kind === "physsplit" ? PHYS_SPLIT_SCHEMA : physSchema(sec);
+    schema = b.kind === "solvemap" ? SOLVE_MAP_SCHEMA : b.kind === "stepwork" ? STEP_WORK_SCHEMA : b.kind === "mathdiagram" ? MATH_DIAGRAM_SCHEMA : b.kind === "physsplit" ? PHYS_SPLIT_SCHEMA : physSchema(sec);
   } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "words" || b.kind === "vocab" || b.kind === "topics" || b.kind === "theory" || b.kind === "names" || b.kind === "poem" || b.kind === "poemhelp" || b.kind === "essaycheck" || b.kind === "selftest") && typeof b.prompt === "string") {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     schema = SCHEMAS[b.kind];

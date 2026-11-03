@@ -1,23 +1,26 @@
 // Solve Map: a maths exercise as a graph of bubbles, like Obsidian's graph view.
 // The exercise sits above the map: its condition, then each part in its own block.
-// One merged METHOD is the "General solution" bubble in the middle: a really simple
-// example solved the easy way, the main theory built on that example, and the general
-// steps. Opening it splits it into the special cases, each with its own extra theory
-// and extra solution. The parts hang off the method or their case, holding only the
+// One merged METHOD is the "General solution" bubble in the middle. Opening it shows
+// the teaching (lib/stepWork.ts: the main theory, every rule used, a really simple
+// example with every step explained) and a picture when one helps (lib/mathDiagram.ts),
+// and splits it into the special cases, each with only its extra theory and what changes
+// from the main solution. The parts hang off the method or their case, holding only the
 // answer to check against.
 // Claude returns it as JSON (see solveMapPrompt); SolveMap.tsx draws it.
 
 import { PART_HEAD } from "./solveParts";
 import { cleanWork, workToMd, type StepWork } from "./stepWork";
+import { cleanDiagram, type MathDiagram } from "./mathDiagram";
 
-export interface MapStep { id: string; label: string; text: string; example: string } // example: this step in the simple example
+export interface MapStep { id: string; label: string; text: string; example: string } // example: this step in the simple example (older maps only)
+// steps: only what changes from the main solution (older maps: the rest of the path)
 export interface MapCase { id: string; label: string; step: string; when: string; theory: string; steps: string[] }
 export interface MapPart { id: string; label: string; text: string; case: string; key: string; answer: string } // label: "a)", text: the part as written
 export interface SolveMap {
   title: string;
   exercise: string; // the condition, as written, with LaTeX, without the parts
-  // example: a really simple exercise of the same kind, exampleSteps: it solved the easy
-  // way, idea: the main theory explained on that example
+  // Older maps only (now in lib/stepWork.ts): example, a really simple exercise of the
+  // same kind, exampleSteps: it solved the easy way, idea: the main theory, formulas.
   method: { label: string; example: string; exampleSteps: string[]; idea: string; formulas: string[] };
   steps: MapStep[];
   cases: MapCase[];
@@ -40,8 +43,8 @@ export const SOLVE_MAP_SCHEMA = {
     error: { type: ["string", "null"] },
     title: str,
     exercise: str,
-    method: obj({ label: str, example: str, exampleSteps: strs, idea: str, formulas: strs }),
-    steps: { type: "array", items: obj({ id: str, label: str, text: str, example: str }) },
+    method: obj({ label: str }),
+    steps: { type: "array", items: obj({ id: str, label: str, text: str }) },
     cases: { type: "array", items: obj({ id: str, label: str, step: str, when: str, theory: str, steps: strs }) },
     parts: { type: "array", items: obj({ id: str, label: str, text: str, case: str, key: str, answer: str }) },
   },
@@ -134,13 +137,14 @@ export function splitExercise(text: string): { condition: string; parts: { label
 // One map per exercise: picking several exercises gives several maps. map is null
 // while Claude writes it; err says why there is none.
 // exercise: the condition from Notion, shown before the map is ready.
-// work: the same exercise with every step explained (lib/stepWork.ts), written alongside;
-// undefined while Claude writes it, null when there is none (workErr says why).
-export interface MapSlot { task: string; exercise?: string; map: SolveMap | null; err?: string; work?: StepWork | null; workErr?: string }
+// work: the General solution's teaching (lib/stepWork.ts), diagram: its picture
+// (lib/mathDiagram.ts), both written alongside the map; undefined while Claude writes
+// them, null when there is none (workErr says why; no diagram means none was needed).
+export interface MapSlot { task: string; exercise?: string; map: SolveMap | null; err?: string; work?: StepWork | null; workErr?: string; diagram?: MathDiagram | null }
 
 // Saved maps as slots. Results saved before one map per exercise hold a single map.
 export function cleanSlots(x: unknown, task: string): MapSlot[] {
-  const raw: MapSlot[] = Array.isArray(x) ? x.map((r) => ({ task: s(rec(r).task) || task, map: cleanMap(rec(r).map), work: cleanWork(rec(r).work) })) : [{ task, map: cleanMap(x), work: null }];
+  const raw: MapSlot[] = Array.isArray(x) ? x.map((r) => ({ task: s(rec(r).task) || task, map: cleanMap(rec(r).map), work: cleanWork(rec(r).work), diagram: cleanDiagram(rec(r).diagram) })) : [{ task, map: cleanMap(x), work: null, diagram: null }];
   return raw.filter((r) => !!r.map);
 }
 
@@ -149,13 +153,13 @@ const numbered = (steps: string[]) => steps.map((x, i) => `${i + 1}. ${x}`).join
 // The maps as one ordinary Solve answer, an "## exercise" heading over each when there are several.
 export function mapsToMd(slots: MapSlot[]): string {
   const done = slots.filter((x) => x.map);
-  const one = (x: MapSlot) => mapToMd(x.map!) + (x.work ? "\n\n" + workToMd(x.work, (p) => x.map!.parts.find((q) => q.id === p)?.label || p + ")") : "");
+  const one = (x: MapSlot) => mapToMd(x.map!, x.work);
   return done.length === 1 ? one(done[0]) : done.map((x) => `## ${x.task}\n\n${one(x)}`).join("\n\n");
 }
 
 // The map as an ordinary Solve answer, so Copy, the Notebook and the formulas
 // offer (extractTheory reads part 1) work as they do for every other solution.
-export function mapToMd(m: SolveMap): string {
+export function mapToMd(m: SolveMap, work?: StepWork | null): string {
   const cases = m.cases.map((c) => `### ${c.label}\n${c.when ? `*${c.when}*\n\n` : ""}${c.theory}${c.steps.length ? "\n\n" + numbered(c.steps) : ""}`).join("\n\n");
   return [
     PART_HEAD.exercise,
@@ -163,8 +167,9 @@ export function mapToMd(m: SolveMap): string {
     "",
     PART_HEAD.formulas,
     `### ${m.method.label}`,
-    m.method.example ? `**Paprastas pavyzdys:** ${m.method.example}\n\n${numbered(m.method.exampleSteps)}\n` : "",
-    m.method.idea,
+    work ? workToMd(work) + "\n" : "",
+    !work && m.method.example ? `**Paprastas pavyzdys:** ${m.method.example}\n\n${numbered(m.method.exampleSteps)}\n` : "",
+    work ? "" : m.method.idea,
     "",
     m.method.formulas.map((f) => `- ${f}`).join("\n"),
     "",

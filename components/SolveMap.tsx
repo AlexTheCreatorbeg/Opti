@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isWhole, mapToMd, splitExercise, type MapSlot, type SolveMap as MapData } from "@/lib/solveMap";
 import Prose, { Maths } from "./Prose";
 import TutorChat from "./TutorChat";
-import StepWork from "./StepWork";
-import { workToMd } from "@/lib/stepWork";
+import MathPicture from "./MathPicture";
+import { Example, Rules, useRulePick } from "./StepWork";
 
 type Kind = "method" | "case" | "part";
 interface Node { key: string; kind: Kind; id: string; label: string; parent: string | null; r: number; x: number; y: number }
@@ -20,9 +20,6 @@ const KIND_NAME: Record<Kind, string> = { method: "General solution", case: "Spe
 // The bubble of an exercise without parts (its one part has no label).
 const WHOLE = "Exercise";
 const SIDE_KEY = "opti.solvemap.side";
-// Which view Solve opens on: every step explained, or the map. Kept on this device.
-const VIEW_KEY = "opti.solvemap.view";
-type View = "steps" | "map";
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 
@@ -65,7 +62,10 @@ function build(map: MapData) {
 // One exercise's map. It starts as the one big General solution bubble; clicking it
 // opens the explanation in the panel and splits the bubble into the special cases.
 // Drag a bubble to move it, drag the background to move around, scroll or pinch to zoom.
-function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolean; sideW: number; onSideW: (w: number) => void }) {
+// slot: the map's teaching and picture, which arrive on their own (see MapSlot);
+// writing: Claude is still working on them.
+function MapView({ map, slot, writing, active, sideW, onSideW }: { map: MapData; slot: MapSlot; writing: boolean; active: boolean; sideW: number; onSideW: (w: number) => void }) {
+  const rules = useRulePick();
   const [open, setOpen] = useState(false);
   const [grow, setGrow] = useState(0); // 0 → 1 while the bubble splits open
   const [sel, setSel] = useState<string | null>(null);
@@ -268,7 +268,7 @@ function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolea
         <>
           <p className="eyebrow">Start here</p>
           <h2>General solution</h2>
-          <p className="note">Click the big bubble in the middle. It opens the main theory and a really simple example solved the easy way, and splits into the special cases.</p>
+          <p className="note">Click the big bubble in the middle. It opens the main theory, every rule the method uses and a really simple example with every step explained, and splits into the special cases.</p>
           <div className="actions"><button className="btn sm" type="button" onClick={openUp}>Open the general solution</button></div>
         </>
       );
@@ -276,18 +276,27 @@ function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolea
     const n = graph.byKey.get(sel);
     if (!n) return null;
     if (n.kind === "method") {
+      const w = slot.work;
+      const idea = w?.idea || map.method.idea;
       return (
         <>
           <p className="eyebrow">{map.method.label}</p>
           <h2>General solution</h2>
-          {(map.method.idea || map.method.formulas.length > 0) && (
+          {(idea || map.method.formulas.length > 0) && (
             <div className="smhint">
               <b>Main theory</b>
-              {map.method.idea && <Prose text={map.method.idea} />}
-              {map.method.formulas.length > 0 && <Prose text={map.method.formulas.map((f) => "- " + f).join("\n")} />}
+              {idea && <Prose text={idea} />}
+              {!w && map.method.formulas.length > 0 && <Prose text={map.method.formulas.map((f) => "- " + f).join("\n")} />}
             </div>
           )}
-          {map.method.example && (
+          {slot.diagram && <MathPicture d={slot.diagram} />}
+          {w && <Rules work={w} on={rules.on} onPick={rules.pick} />}
+          {w && <Example work={w} on={rules.on} onPick={rules.pick} />}
+          {!w && writing && (slot.work === undefined || slot.diagram === undefined) && (
+            <div className="status"><span className="spin" aria-hidden="true" /><span>Writing every rule, a really simple example{slot.diagram === undefined ? " and a picture" : ""}…</span></div>
+          )}
+          {!w && slot.workErr && <p className="note">{slot.workErr}</p>}
+          {!w && map.method.example && (
             <div className="smhint smeasy">
               <b>Really simple example</b>
               <Prose text={map.method.example} />
@@ -307,8 +316,8 @@ function MapView({ map, active, sideW, onSideW }: { map: MapData; active: boolea
           <p className="eyebrow">Special case</p>
           <h2><Maths text={c.label} /></h2>
           {c.when && <div className="smhint"><b>When</b><Prose text={c.when} /></div>}
-          {c.theory && <div className="smhint"><b>Additional theory</b><Prose text={c.theory} /></div>}
-          {c.steps.length > 0 && <div className="smhint"><b>Specific solution</b><ol className="smsteps">{c.steps.map((x, i) => <li key={i}><Prose text={x} /></li>)}</ol></div>}
+          {c.theory && <div className="smhint"><b>Extra theory</b><Prose text={c.theory} /></div>}
+          {c.steps.length > 0 && <div className="smhint"><b>What changes from the general solution</b><ol className="smsteps">{c.steps.map((x, i) => <li key={i}><Prose text={x} /></li>)}</ol></div>}
           {parts.length > 0 && <div className="smused"><span className="note">{isWhole(map.parts) ? "Your exercise" : "Parts"}</span>{parts.map((p) => chip("p:" + p.id, p.label || WHOLE))}</div>}
           <div className="smused"><span className="note">Back to</span>{chip("m", "General solution")}</div>
         </>
@@ -453,13 +462,6 @@ export default function SolveMap(props: {
       return w >= 260 ? w : 380;
     } catch { return 380; }
   });
-  const [view, setView] = useState<View>(() => {
-    try { return localStorage.getItem(VIEW_KEY) === "map" ? "map" : "steps"; } catch { return "steps"; }
-  });
-  const pickView = (v: View) => {
-    setView(v);
-    try { localStorage.setItem(VIEW_KEY, v); } catch {}
-  };
   const boxRef = useRef<HTMLDivElement>(null);
   const cur = maps[at] || maps[0];
   const map = cur?.map || null;
@@ -469,8 +471,6 @@ export default function SolveMap(props: {
     ? { condition: map.exercise, parts: map.parts.map((p) => ({ label: p.label, text: p.text })) }
     : splitExercise(map?.exercise || cur?.exercise || "");
   const cond = [ex.condition, ...ex.parts.map((p) => `${p.label} ${p.text}`)].filter(Boolean).join("\n\n");
-  // A part's label ("a)") for the step-by-step solution, from the map when it has one.
-  const partLabel = (id: string) => map?.parts.find((p) => p.id === id)?.label || id + ")";
 
   useEffect(() => {
     boxRef.current?.querySelector<HTMLElement>(".wsclose")?.focus();
@@ -534,32 +534,15 @@ export default function SolveMap(props: {
           )}
           {!ex.condition && !ex.parts.length && <p className="note">{streaming ? "Reading the exercise from your photo…" : "No exercise text."}</p>}
         </section>
-        <div className="smtabs swview" role="tablist" aria-label="View">
-          <button type="button" role="tab" aria-selected={view === "steps"} className={"smtab" + (view === "steps" ? " on" : "")} onClick={() => pickView("steps")}>
-            {cur && cur.work === undefined && streaming && <span className="spin" aria-hidden="true" />}
-            <span className="lab">Every step explained</span>
-          </button>
-          <button type="button" role="tab" aria-selected={view === "map"} className={"smtab" + (view === "map" ? " on" : "")} onClick={() => pickView("map")}>
-            {cur && !cur.map && !cur.err && streaming && <span className="spin" aria-hidden="true" />}
-            <span className="lab">Solve map</span>
-          </button>
-        </div>
-        {view === "steps" && (cur?.work ? <StepWork key={at} work={cur.work} partLabel={partLabel} />
-          : (
-            <div className="smwait">
-              {cur?.work === undefined && streaming ? <><span className="spin" aria-hidden="true" /><p className="note">Claude is solving it and listing every rule it uses…</p></>
-                : <p className="note">{cur?.workErr || "No step-by-step solution this time."}{map && " The map is ready: open Solve map."}</p>}
-            </div>
-          ))}
-        {maps.map((x, i) => (x.map ? <MapView key={i} map={x.map} active={i === at && view === "map"} sideW={sideW} onSideW={changeSide} /> : null))}
-        {view === "map" && !map && (
+        {maps.map((x, i) => (x.map ? <MapView key={i} map={x.map} slot={x} writing={streaming} active={i === at} sideW={sideW} onSideW={changeSide} /> : null))}
+        {!map && (
           <div className="smwait">
             {cur?.err && maps.length > 1 ? <div className="msg bad" role="alert">{cur.err}</div>
               : streaming ? <><span className="spin" aria-hidden="true" /><p className="note">Claude is finding the method and building the map…</p></>
               : <p className="note">No map this time.</p>}
           </div>
         )}
-        <TutorChat subject={props.tutor.subject} lang={props.tutor.lang} chatKey={String(at)} exercise={cond} solution={[map ? mapToMd(map) : "", cur?.work ? workToMd(cur.work, partLabel) : ""].filter(Boolean).join("\n\n")} ready={!!cond} />
+        <TutorChat subject={props.tutor.subject} lang={props.tutor.lang} chatKey={String(at)} exercise={cond} solution={map ? mapToMd(map, cur?.work) : ""} ready={!!cond} />
       </div>
     </div>
   );
