@@ -73,7 +73,7 @@ function labelBox(text: string): { w: number; h: number } {
 
 // Puts each label at the first of its candidate spots that is free: not over another
 // label, not over a line, arrow or body of the drawing, and inside the frame.
-class Placer {
+export class Placer {
   out: Placed[] = [];
   private pts: [number, number][] = [];
   constructor(private W: number, private H: number) {}
@@ -110,7 +110,7 @@ class Placer {
   }
 }
 
-function Tags({ p, W, H }: { p: Placer; W: number; H: number }) {
+export function Tags({ p, W, H }: { p: Placer; W: number; H: number }) {
   return (
     <div className="pstags" aria-hidden="true">
       {p.out.map((t) => (
@@ -123,14 +123,14 @@ function Tags({ p, W, H }: { p: Placer; W: number; H: number }) {
 }
 
 // Spots around a point, nearest side first: above, below, right, left, then the corners.
-const around = (x: number, y: number, r: number): [number, number, number, number][] => [
+export const around = (x: number, y: number, r: number): [number, number, number, number][] => [
   [x, y - r, 0.5, 1], [x, y + r, 0.5, 0], [x + r, y, 0, 0.5], [x - r, y, 1, 0.5],
   [x + r * 0.7, y - r * 0.7, 0, 1], [x - r * 0.7, y - r * 0.7, 1, 1], [x + r * 0.7, y + r * 0.7, 0, 0], [x - r * 0.7, y + r * 0.7, 1, 0],
   [x, y - r * 2.4, 0.5, 1], [x, y + r * 2.4, 0.5, 0],
 ];
 
 // Spots beside a line from a to b: either side of it at a few points along it.
-function beside(a: readonly [number, number], b: readonly [number, number], gap: number, along = [0.5, 0.35, 0.65, 0.2, 0.8]): [number, number, number, number][] {
+export function beside(a: readonly [number, number], b: readonly [number, number], gap: number, along = [0.5, 0.35, 0.65, 0.2, 0.8]): [number, number, number, number][] {
   const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
   const nx = -dy / L, ny = dx / L; // one normal; the other is its negative
   const out: [number, number, number, number][] = [];
@@ -237,7 +237,7 @@ const fmt = (v: number) => v.toLocaleString("lt-LT", { maximumFractionDigits: 3 
 
 // The motion's graph (x(t), v(t) …): one line per body or stage, with the important
 // points marked.
-function Graph({ g }: { g: PhysGraph }) {
+export function Graph({ g }: { g: PhysGraph }) {
   const W = 440, H = 290, L = 46, R = 26, T = 30, B = 34;
   const pts = [...g.lines.flatMap((l) => l.points), ...g.marks];
   const x0 = Math.min(0, ...pts.map((p) => p.x)), x1 = Math.max(...pts.map((p) => p.x));

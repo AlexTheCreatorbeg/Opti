@@ -1313,13 +1313,7 @@ kbd{font:600 11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid
   .devlog{max-width:none;border-left:0;padding-inline:16px}
   .devedit,.devrowshots{padding-left:12px}
 }
-/* Maths Solve, every step explained: Teorija beside Sprendimas, each step naming its rule */
-.swview{flex:none}
-.swork{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:14px;align-items:start}
-.swcol{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--panel2)}
-.swcol h2{margin:0;font:700 18px var(--body);text-transform:none;letter-spacing:0}
-.swcol .prose{max-width:none;font-size:15px}
-.swcol .prose p{margin:0}
+/* Solve Map's General solution: every rule (Teorija) and a really simple example whose steps name the rules */
 .swrules,.swsteps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .swrule{display:flex;gap:10px;padding:10px 12px;border-radius:10px;background:var(--deep);border:1px solid var(--line);transition:border-color .15s,box-shadow .15s}
 .swrule.on{border-color:var(--accent);box-shadow:0 0 12px rgba(255,43,214,.25)}
@@ -1335,7 +1329,6 @@ kbd{font:600 11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid
 .swex>span{color:var(--ok)}
 .swstep{transition:opacity .15s}
 .swstep.dim{opacity:.4}
-.swpart{margin:6px 0 2px;font:700 15px var(--body);color:var(--accent)}
 .swline{display:flex;gap:8px;padding:8px 10px;border-radius:10px;border:1px solid transparent}
 .swstep.on .swline{border-color:var(--accent);background:var(--sel)}
 .swstep.gap .swline{border-color:var(--bad)}
@@ -1343,9 +1336,16 @@ kbd{font:600 11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid
 .swtext{min-width:0;display:flex;flex-direction:column;gap:4px}
 .swuses{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:12px;color:var(--muted);font-style:italic}
 .swuses .bad{color:var(--bad);font-style:normal;font-weight:700}
-@media (max-width:760px){
-  .swork{grid-template-columns:1fr}
-}
+.swwhy{color:var(--muted);font-size:14px}
+.swcheck{display:flex;flex-direction:column;gap:2px;margin-top:4px;padding-top:8px;border-top:1px solid var(--line)}
+.swcheck>span{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--ok)}
+.swrule .prose,.swstep .prose{font-size:14px}
+.smhint .note.bad{color:var(--bad);margin:0}
+/* The General solution's picture: a function's graph or a geometry figure */
+.smpic .psdraw{margin-top:4px}
+.mfseg{stroke:var(--fg);stroke-width:2;stroke-linecap:round}
+.mfcircle{fill:none;stroke:var(--accent-3);stroke-width:2}
+.mfangle{fill:none;stroke:var(--accent);stroke-width:1.6}
 
 /* ---------- English Solve: Vocabulary, Reading, Writing and Exercises ---------- */
 .act.enhero{cursor:default;position:relative}
