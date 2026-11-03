@@ -86,6 +86,8 @@ const TAB_ICON: Record<Tab, React.ReactNode> = {
   notes: <><path d="M6 3.5h11.5a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H6z" /><path d="M6 3.5v17M4 7.5h4M4 12h4M4 16.5h4M10.5 8h5.5M10.5 11.5h5.5" /></>,
 };
 const HASH: Record<string, Tab> = { "#settings": "settings", "#home": "home", "#dashboard": "home", "#subjects": "subjects", "#timetable": "timetable", "#homework": "stats", "#progress": "stats", "#notebook": "notes", "#revise": "revise", "#tests": "revise", "#flashcards": "revise", "#cards": "revise", "#poems": "revise" };
+// The Revise tab's parts, shown under it on the rail.
+const REV_SUBS: [RevView, string][] = [["tests", "Tests"], ["cards", "Flashcards"], ["poems", "Poems"]];
 const HASH_REV: Record<string, RevView> = { "#tests": "tests", "#flashcards": "cards", "#cards": "cards", "#poems": "poems" };
 
 const SETUP_MSG = "Opti needs its keys. Add ANTHROPIC_API_KEY and NOTION_TOKEN to .env.local (see .env.example), then restart the dev server.";
@@ -1312,12 +1314,20 @@ export default function Opti() {
       <DevLog notionOk={!svc || svc.notion} />
       <nav className="siderail" aria-label="Opti">
         <div className="railtabs" role="tablist" aria-label="Dashboard" aria-orientation="vertical" ref={tabsRef} onKeyDown={onTabsKey}>
-          {TABS.map(([k, id, label]) => (
+          {TABS.map(([k, id, label]) => [
             <button key={k} className="railtab" role="tab" id={id} aria-selected={tab === k} tabIndex={tab === k ? 0 : -1} type="button" onClick={() => goTab(k)}>
               <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{TAB_ICON[k]}</svg>
               <span>{label}</span>
-            </button>
-          ))}
+            </button>,
+            // Revise's parts sit right under it on the rail (School only; Explore's Revise is just flashcards).
+            k === "revise" && !explore ? (
+              <div key="revsubs" className="railsubs" role="group" aria-label="Revise">
+                {REV_SUBS.map(([v, l]) => (
+                  <button key={v} type="button" className="railsub" aria-current={tab === "revise" && revView === v ? "page" : undefined} onClick={() => goTab(v)}>{l}</button>
+                ))}
+              </div>
+            ) : null,
+          ])}
         </div>
         {explore ? (
           <button className="sidecam" type="button" disabled={!!svc && !svc.notion} onClick={() => newSubject()} title="New topic" aria-label="New topic: something you want to learn">

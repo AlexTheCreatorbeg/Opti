@@ -1033,6 +1033,14 @@ kbd{font:600 11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid
 /* Revise tab: Tests and Flashcards side by side behind one switch */
 .revise{display:flex;flex-direction:column;gap:20px}
 .revseg{align-self:flex-start}
+/* Revise's parts (Tests, Flashcards, Poems) sit under Revise on the side rail; on a phone the bottom bar has no room, so the switch stays on the page */
+.railsubs{display:flex;flex-direction:column;gap:2px;margin:-2px 0 4px 4px;padding-left:4px;border-left:1px solid var(--line)}
+.railsub{padding:6px 3px;border:0;border-radius:8px;background:none;color:var(--muted);font:600 10px/1.2 var(--body);letter-spacing:-.01em;text-align:left;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.railsub:hover{color:var(--fg);background:var(--panel2)}
+.railsub[aria-current="page"]{color:var(--accent);background:var(--sel)}
+.railsub:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+@media (min-width:761px){.revseg{display:none}}
+@media (max-width:760px){.railsubs{display:none}}
 .revn{margin-left:8px;padding:1px 7px;border-radius:999px;background:var(--sel);color:var(--accent);font-size:12px}
 .fkrow .fktest{flex:none;white-space:nowrap;margin-left:6px}
 
