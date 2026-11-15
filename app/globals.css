@@ -1412,6 +1412,70 @@ kbd{font:600 11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid
 /* Reading */
 .enread{padding:16px 18px;border-radius:14px;background:var(--panel2);border:1px solid var(--line)}
 .enread .prose{max-width:none}
+/* English Reading: a VBE-style reading paper */
+.vbe{gap:18px}
+.vbetop{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.vbetop .note{margin:4px 0 0;font-size:14px}
+.vbeh{margin:0;color:var(--fg);font:700 20px var(--display);text-transform:none;letter-spacing:0}
+.vbescore{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;padding:14px 18px;border-radius:14px;background:var(--sel);border:1px solid var(--accent)}
+.vbescore b{font:700 28px var(--display);color:var(--accent)}
+.vbescore span{font-size:14px;color:var(--muted)}
+.vbepart{display:flex;flex-direction:column;gap:12px;padding:18px;border-radius:16px;background:var(--panel);border:1px solid var(--line)}
+.vbepart h3{margin:0;font:700 18px var(--display);text-transform:none;letter-spacing:0}
+.vbephead{display:flex;align-items:center;gap:10px}
+.vbephead .pill{background:var(--bad-bg);color:var(--bad)}
+.vbephead .pill.done{background:var(--ok-bg);color:var(--ok)}
+.vbeinstr{margin:0;font-size:15px;line-height:1.55}
+.vbegrid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px;align-items:start}
+.vbetext{padding:16px 20px;border-radius:12px;background:var(--panel2);border:1px solid var(--line);font-size:16px;line-height:1.75}
+.vbetext h4,.vbesum h4{margin:0 0 10px;font:700 17px var(--display);text-align:center;text-transform:none;letter-spacing:0}
+.vbesum h4{text-align:left}
+.vbetext p{margin:0 0 14px}
+.vbetext p:last-child{margin-bottom:0}
+.vbepara{margin-bottom:14px}
+.vbepara:last-child{margin-bottom:0}
+.vbepara p{margin:6px 0 0}
+.vbetask{position:sticky;top:0;display:flex;flex-direction:column;gap:12px}
+.vbegap{display:inline-flex;align-items:center;gap:6px;margin:2px 4px;vertical-align:middle}
+.vbegap>b{font-size:14px}
+.vbesel.field{width:auto;min-width:76px;max-width:min(240px,100%);min-height:34px;padding:0 30px 0 10px;font:600 15px var(--body);border-color:var(--line2)}
+.vbesel.field:disabled{opacity:1;color:var(--muted)}
+.vbesel.right{border-color:var(--ok);background-color:var(--ok-bg);color:var(--ok)}
+.vbesel.wrong{border-color:var(--bad);background-color:var(--bad-bg);color:var(--bad)}
+.vbelist{list-style:none;margin:0;padding:14px 16px;display:flex;flex-direction:column;gap:12px;border-radius:12px;background:var(--panel2);border:1px solid var(--line);font-size:15px;line-height:1.5}
+.vbelist li{display:flex;gap:10px}
+.vbelist li>b{flex:none;width:16px}
+.vbelist li.ex span{font-style:italic;color:var(--muted)}
+.vbeqs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:16px}
+.vbeqs li{display:flex;flex-direction:column;gap:8px}
+.vbeqs li.ex{opacity:.75}
+.vbeq{font-weight:600;font-size:15px;line-height:1.5}
+.vbeopts{display:flex;flex-direction:column;gap:6px}
+.vbeopt{display:flex;gap:10px;align-items:flex-start;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--fg);font:14px/1.45 var(--body);text-align:left;cursor:pointer}
+.vbeopt:hover:not(:disabled){border-color:var(--accent)}
+.vbeopt:disabled{cursor:default}
+.vbeopt>b{flex:none}
+.vbeopt.on{border-color:var(--accent);background:var(--sel)}
+.vbeopt.right{border-color:var(--ok);background:var(--ok-bg)}
+.vbeopt.wrong{border-color:var(--bad);background:var(--bad-bg)}
+.vbesum{padding:14px 16px;border-radius:12px;background:var(--panel2);border:1px solid var(--line);font-size:15px;line-height:2.1}
+.vbesum p{margin:0}
+.vbekey{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.5}
+.vbekey li{display:flex;gap:10px;padding:8px 12px;border-radius:10px;border:1px solid var(--line)}
+.vbekey li>b{flex:none;min-width:22px}
+.vbekey li.right{background:var(--ok-bg);border-color:var(--ok)}
+.vbekey li.wrong{background:var(--bad-bg)}
+.vbekey s{color:var(--bad)}
+.vbekey .note{margin:0}
+.vbefoot{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}
+@media (max-width:900px){
+  .vbegrid{grid-template-columns:minmax(0,1fr)}
+  .vbetask{position:static}
+  .vbepart{padding:14px}
+  .vbetext{padding:14px;font-size:15px}
+  .vbefoot{justify-content:stretch}
+  .vbefoot .btn{flex:1}
+}
 
 /* Writing */
 .enplan{border:1px solid var(--line);border-radius:14px;background:var(--panel2);padding:4px 16px 12px}
