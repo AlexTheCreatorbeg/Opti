@@ -25,6 +25,7 @@ export const KEYS = {
   hint: "opti-card-hint", // the hint style for synonym cards
   poems: "opti-poems", // poems learned by heart, until Notion answers
   devlog: "opti-devlog", // the Dev log, until Notion answers
+  recall: "opti-recall", // each test's last active recall score
 } as const;
 
 export function lsGet<T>(k: string, d: T): T {

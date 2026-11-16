@@ -560,6 +560,37 @@ export async function updateTest(id: string, t: TestFields): Promise<TestRow> {
   return toTest(p);
 }
 
+// A test's photos (the teacher's topic list, textbook pages, class notes) sit on its page,
+// so a later review can send them to Claude again (photoContent's pagePhotos).
+export interface TestPhoto {
+  id: string; // the image block
+  url: string; // Notion's link to the file; it expires after about an hour
+}
+
+export async function testPhotos(id: string): Promise<TestPhoto[]> {
+  return (await children(id))
+    .filter((b) => b.type === "image")
+    .map((b) => {
+      const v = b.image as { file?: { url: string }; external?: { url: string } };
+      return { id: b.id, url: v.file?.url || v.external?.url || "" };
+    })
+    .filter((x) => x.url);
+}
+
+export async function addTestPhoto(id: string, data: Buffer, mediaType: string, name: string): Promise<TestPhoto[]> {
+  const upload = await uploadImage(data, mediaType, name);
+  await call(`/blocks/${id}/children`, "PATCH", { children: [{ type: "image", image: { type: "file_upload", file_upload: { id: upload } } }] });
+  return testPhotos(id);
+}
+
+// Only an image block on that test's page is removed.
+export async function removeTestPhoto(id: string, block: string): Promise<TestPhoto[] | null> {
+  const have = await testPhotos(id);
+  if (!have.some((x) => x.id === block)) return null;
+  await call(`/blocks/${block}`, "DELETE");
+  return have.filter((x) => x.id !== block);
+}
+
 // ---------- Events database (the Calendar tab) ----------
 // School events, trips, deadlines and days off. Tests stay in the Tests database.
 
