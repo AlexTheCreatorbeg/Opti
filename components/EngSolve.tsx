@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { claudeErr, painter, readStream } from "@/lib/client";
+import { claudeErr } from "@/lib/client";
 import { addCards, loadCache, loadDecks, saveCache, saveDecks } from "@/lib/cardSync";
-import { ENG_KEYS, ENG_SKILLS, EMPTY_DRAFT, ESSAY_PARTS, VOCAB_DECK, cleanCheck, essayCheckPrompt, essayPlanPrompt, words, type EngDraft, type EngSkill, type EngVocab, type EssayCheck, type EssayPart } from "@/lib/engSolve";
+import { ENG_KEYS, ENG_SKILLS, VOCAB_DECK, words, type EngSkill, type EngVocab } from "@/lib/engSolve";
 import { photoError, readPhoto } from "@/lib/photos";
 import { READING_TOPICS, wordCardsPrompt } from "@/lib/prompts";
 import { LETTERS, VBE_KINDS, allText, answerLabel, buildPart, emptyTest, instructions, isTest, itemNo, score, vbePrompt, type Bit, type VbeKind, type VbePart, type VbeTest } from "@/lib/vbeReading";
@@ -12,8 +12,7 @@ import { lsGet, lsSet } from "@/lib/storage";
 import type { Photo } from "@/lib/types";
 import { POS_SHORT, WORD_KINDS, wordCard, type WordItem, type WordKind } from "@/lib/wordCards";
 import Prose from "./Prose";
-import TutorChat from "./TutorChat";
-import { useArmed } from "./useArmed";
+import EngWriting from "./EngWriting";
 
 // English Solve: one window with four skills. Vocabulary, Reading and Writing happen here;
 // Exercises hands the material to the general Solve workspace.
@@ -481,175 +480,6 @@ function VbePartView({ k, p, picks, checked, points, onPick }: { k: number; p: V
   );
 }
 
-// ---------- Writing ----------
-
-function CheckView({ c }: { c: EssayCheck }) {
-  const [more, setMore] = useState(false);
-  return (
-    <div className="encheck">
-      <div className="enscore"><b>{c.score}<small>/10</small></b><p>{c.summary}</p></div>
-      {c.criteria.length > 0 && (
-        <ul className="encrit">
-          {c.criteria.map((x) => (
-            <li key={x.name}>
-              <div className="enrow"><b>{x.name}</b><span className="note" style={{ marginLeft: "auto" }}>{x.score}/{x.max}</span></div>
-              <div className="enbar" aria-hidden="true"><i style={{ width: (x.score / x.max) * 100 + "%" }} /></div>
-              <span className="note">{x.comment}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {c.good.length > 0 && <div><span className="eyebrow">Done well</span><ul className="engood">{c.good.map((g, i) => <li key={i}>{g}</li>)}</ul></div>}
-      {c.fixes.length > 0 && (
-        <div><span className="eyebrow">Fix these</span>
-          <ul className="enfix">{c.fixes.map((f, i) => <li key={i}>{f.quote && <s>{f.quote}</s>} <b>{f.better}</b><span className="note">{f.problem}</span></li>)}</ul>
-        </div>
-      )}
-      {c.vocab.length > 0 && (
-        <div><span className="eyebrow">Better words</span>
-          <ul className="envocab">{c.vocab.map((v, i) => <li key={i}><span>{v.plain}</span><span aria-hidden="true">→</span><b>{v.better}</b><span className="note">{v.why}</span></li>)}</ul>
-        </div>
-      )}
-      {c.tips.length > 0 && <div><span className="eyebrow">Tips for the next draft</span><ul className="engood">{c.tips.map((g, i) => <li key={i}>{g}</li>)}</ul></div>}
-      {c.improved && (more ? <div className="enbetter"><span className="eyebrow">The same paragraph, stronger</span><p>{c.improved}</p><button className="linkbtn" type="button" onClick={() => setMore(false)}>Hide</button></div>
-        : <button className="linkbtn" type="button" style={{ alignSelf: "flex-start" }} onClick={() => setMore(true)}>Show a stronger version of this paragraph</button>)}
-    </div>
-  );
-}
-
-function Writing({ claudeOk, onTimer }: { claudeOk: boolean; onTimer: (l: string) => void }) {
-  const [d, setD] = useState<EngDraft>(() => ({ ...EMPTY_DRAFT, ...lsGet<Partial<EngDraft>>(ENG_KEYS.draft, {}) }));
-  const [pics, setPics] = useState<Partial<Record<EssayPart, Photo>>>({});
-  const [busy, setBusy] = useState<Partial<Record<EssayPart | "all" | "plan", boolean>>>({});
-  const [errs, setErrs] = useState<Partial<Record<EssayPart | "all" | "plan", string>>>({});
-  const [planOpen, setPlanOpen] = useState(true);
-  const [clearArmed, armClear] = useArmed();
-  const ctls = useRef<AbortController[]>([]);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const picFor = useRef<EssayPart>("intro");
-  useEffect(() => { lsSet(ENG_KEYS.draft, d); }, [d]);
-  useEffect(() => () => ctls.current.forEach((c) => c.abort()), []);
-  const change = (p: Partial<EngDraft>) => setD((x) => ({ ...x, ...p }));
-  const setPart = (k: EssayPart, t: string) => setD((x) => ({ ...x, parts: { ...x.parts, [k]: t } }));
-  const written = ESSAY_PARTS.filter((p) => d.parts[p.key].trim() || pics[p.key]).length;
-  const total = ESSAY_PARTS.reduce((n, p) => n + words(d.parts[p.key]), 0);
-  const ctl = () => { const c = new AbortController(); ctls.current.push(c); return c; };
-
-  async function plan() {
-    if (busy.plan || !d.task.trim()) return;
-    if (!claudeOk) return setErrs({ plan: claudeErr("no_key") });
-    setBusy((b) => ({ ...b, plan: true })); setErrs((e) => ({ ...e, plan: "" })); setPlanOpen(true);
-    onTimer("Writing: " + d.task.slice(0, 80));
-    let latest = "";
-    const p = painter(() => change({ plan: latest }));
-    const r = await readStream({ prompt: essayPlanPrompt(d.task, ""), effort: "medium" }, ctl().signal, (t) => { latest = t; p.schedule(); });
-    p.stop();
-    if (r.text) change({ plan: r.text });
-    if (r.err) setErrs((e) => ({ ...e, plan: r.err }));
-    setBusy((b) => ({ ...b, plan: false }));
-  }
-
-  async function check(k: EssayPart | "all") {
-    if (busy[k]) return;
-    if (!claudeOk) return setErrs((e) => ({ ...e, [k]: claudeErr("no_key") }));
-    const pic = k === "all" ? undefined : pics[k];
-    setBusy((b) => ({ ...b, [k]: true })); setErrs((e) => ({ ...e, [k]: "" }));
-    onTimer("Writing: " + (d.task.slice(0, 80) || "essay"));
-    try {
-      const data = await postJsonAnswer({ kind: "essaycheck", prompt: essayCheckPrompt(d.task, k, d.parts, !!pic), images: pic ? media([pic]) : [] }, ctl().signal);
-      const c = cleanCheck(data);
-      if (!c) throw new Error("Opti couldn't read Claude's check. Try again.");
-      setD((x) => ({ ...x, checks: { ...x.checks, [k]: c }, ...(k !== "all" && c.read && !x.parts[k].trim() ? { parts: { ...x.parts, [k]: c.read } } : {}) }));
-      if (k !== "all" && pic && c.read) setPics((p) => ({ ...p, [k]: undefined }));
-    } catch (e) {
-      if ((e as Error).name !== "AbortError") setErrs((x) => ({ ...x, [k]: (e as Error).message }));
-    } finally {
-      setBusy((b) => ({ ...b, [k]: false }));
-    }
-  }
-
-  async function addPic(f: File | undefined) {
-    if (!f) return;
-    const k = picFor.current;
-    try { const p = await readPhoto(f); setPics((x) => ({ ...x, [k]: p })); } catch (e) { setErrs((x) => ({ ...x, [k]: photoError(e) })); }
-  }
-
-  return (
-    <div className="enpane">
-      <div className="engrid wide">
-        <div className="encol">
-          <div>
-            <label className="lbl" htmlFor="enTask">Your writing task</label>
-            <textarea className="field area" id="enTask" rows={3} style={{ minHeight: 84 }} placeholder={'e.g. "Advantages and disadvantages of social media. Write a for and against essay."'} value={d.task} onChange={(e) => change({ task: e.target.value })} />
-          </div>
-          <div className="enrow">
-            <button className="btn" type="button" disabled={!!busy.plan || !d.task.trim()} onClick={plan}>{d.plan ? "Build new arguments" : "Help me build arguments"}</button>
-            {(d.task || d.plan || written > 0) && <button className="linkbtn danger" type="button" onClick={() => (clearArmed ? (setD(EMPTY_DRAFT), setPics({})) : armClear())}>{clearArmed ? "Tap again to clear everything" : "Start a new essay"}</button>}
-          </div>
-          {busy.plan && <Busy text="Building your arguments and a paragraph plan…" />}
-          {errs.plan && <div className="msg bad" role="alert">{errs.plan}</div>}
-          {d.plan && (
-            <details className="enplan" open={planOpen} onToggle={(e) => setPlanOpen((e.target as HTMLDetailsElement).open)}>
-              <summary>Arguments and plan</summary>
-              <Prose text={d.plan} />
-            </details>
-          )}
-          {!d.plan && !busy.plan && <p className="note enintro">Write the task, and Opti gives you arguments with examples, a plan for each paragraph, linking phrases and topic words. Then write the essay yourself on the right, one part at a time, and check each part.</p>}
-        </div>
-        <div className="encol">
-          <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { addPic(e.target.files?.[0]); e.target.value = ""; }} />
-          {ESSAY_PARTS.map((p) => {
-            const c = d.checks[p.key];
-            const pic = pics[p.key];
-            return (
-              <section key={p.key} className="enpart">
-                <div className="enhead">
-                  <label className="lbl" htmlFor={"en-" + p.key}>{p.name}</label>
-                  <span className="note">{words(d.parts[p.key])} words</span>
-                </div>
-                <p className="note">{p.hint}</p>
-                <textarea className="field area" id={"en-" + p.key} rows={4} placeholder={pic ? "Opti reads your photo when you check it." : "Write or paste this part, or add a photo of your handwriting."} value={d.parts[p.key]} onChange={(e) => setPart(p.key, e.target.value)} />
-                {pic && (
-                  <ul className="thumbs" aria-label={`Photo of the ${p.name.toLowerCase()}`}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <li><img src={pic.preview} alt={`Photo of the ${p.name.toLowerCase()}`} /><button type="button" aria-label="Remove photo" onClick={() => setPics((x) => ({ ...x, [p.key]: undefined }))}>×</button></li>
-                  </ul>
-                )}
-                <div className="enrow">
-                  <button className="btn sm" type="button" disabled={!!busy[p.key] || (!d.parts[p.key].trim() && !pic)} onClick={() => check(p.key)}>{c ? "Check again" : "Check this part"}</button>
-                  {!pic && <button className="btn ghost sm" type="button" onClick={() => { picFor.current = p.key; fileRef.current?.click(); }}>Add photo</button>}
-                </div>
-                {busy[p.key] && <Busy text={`Checking your ${p.name.toLowerCase()}…`} />}
-                {errs[p.key] && <div className="msg bad" role="alert">{errs[p.key]}</div>}
-                {c && !busy[p.key] && <CheckView c={c} />}
-              </section>
-            );
-          })}
-          <section className="enpart all">
-            <div className="enhead"><b>The whole essay</b><span className="note">{total} words · {written} of 4 parts</span></div>
-            <p className="note">When all four parts are written, get a mark for the whole essay: task and content, organisation, vocabulary and grammar.</p>
-            <div className="enrow"><button className="btn" type="button" disabled={!!busy.all || written < 4} onClick={() => check("all")}>{d.checks.all ? "Check the whole essay again" : "Check the whole essay"}</button></div>
-            {busy.all && <Busy text="Reading your whole essay…" />}
-            {errs.all && <div className="msg bad" role="alert">{errs.all}</div>}
-            {d.checks.all && !busy.all && <CheckView c={d.checks.all} />}
-          </section>
-        </div>
-      </div>
-      {d.task.trim() && (
-        <TutorChat
-          subject="English writing"
-          lang="en"
-          chatKey={d.task}
-          exercise={"Writing task: " + d.task}
-          solution={[d.plan, ...ESSAY_PARTS.map((p) => d.parts[p.key].trim() && `[The student's ${p.name.toLowerCase()}]\n${d.parts[p.key]}`)].filter(Boolean).join("\n\n")}
-          ready
-          asks={["Give me one more argument", "Is my argument strong enough?", "Help me write a topic sentence", "Give me an example I can use"]}
-        />
-      )}
-    </div>
-  );
-}
-
 // ---------- Exercises ----------
 
 function Exercises({ photos: given, homework, onExercises }: { photos: Photo[]; homework: string; onExercises: EngSolveProps["onExercises"] }) {
@@ -710,7 +540,7 @@ export default function EngSolve(p: EngSolveProps) {
         <div className="enbody">
           {seen.has("vocab") && <div hidden={skill !== "vocab"}><Vocab key={toVocab?.go || 0} start={toVocab} photos={p.photos} claudeOk={p.claudeOk} onTimer={p.onTimer} onStudy={p.onStudy} /></div>}
           {seen.has("reading") && <div hidden={skill !== "reading"}><Reading claudeOk={p.claudeOk} onTimer={p.onTimer} onWords={(text) => { setToVocab({ text, go: Date.now() }); setSkill("vocab"); }} /></div>}
-          {seen.has("writing") && <div hidden={skill !== "writing"}><Writing claudeOk={p.claudeOk} onTimer={p.onTimer} /></div>}
+          {seen.has("writing") && <div hidden={skill !== "writing"}><EngWriting claudeOk={p.claudeOk} onTimer={p.onTimer} /></div>}
           {seen.has("exercises") && <div hidden={skill !== "exercises"}><Exercises photos={p.photos} homework={p.homework} onExercises={p.onExercises} /></div>}
         </div>
       </div>

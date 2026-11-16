@@ -5,7 +5,7 @@ import { PHYS_SECTIONS, PHYS_SPLIT_SCHEMA, physSchema, type PhysSection } from "
 import { SOLVE_MAP_SCHEMA } from "@/lib/solveMap";
 import { STEP_WORK_SCHEMA } from "@/lib/stepWork";
 import { MATH_DIAGRAM_SCHEMA } from "@/lib/mathDiagram";
-import { ESSAY_CHECK_SCHEMA } from "@/lib/engSolve";
+import { ESSAY_REPORT_SCHEMA, ESSAY_TASK_SCHEMA, PART_CHECK_SCHEMA } from "@/lib/engWriting";
 import { VBE_SCHEMAS } from "@/lib/vbeReading";
 import { SELF_TEST_SCHEMA } from "@/lib/selfTest";
 
@@ -161,7 +161,9 @@ const SCHEMAS = {
     required: ["title", "author", "about", "help"],
     additionalProperties: false,
   },
-  essaycheck: ESSAY_CHECK_SCHEMA,
+  essaycheck: PART_CHECK_SCHEMA,
+  essaytask: ESSAY_TASK_SCHEMA,
+  essayreport: ESSAY_REPORT_SCHEMA,
   selftest: SELF_TEST_SCHEMA,
   timetable: {
     type: "object",
@@ -219,7 +221,7 @@ export async function POST(req: Request) {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     const sec = (b.section && Object.hasOwn(PHYS_SECTIONS, b.section) ? b.section : "work") as PhysSection;
     schema = b.kind === "solvemap" ? SOLVE_MAP_SCHEMA : b.kind === "stepwork" ? STEP_WORK_SCHEMA : b.kind === "mathdiagram" ? MATH_DIAGRAM_SCHEMA : b.kind === "physsplit" ? PHYS_SPLIT_SCHEMA : physSchema(sec);
-  } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "words" || b.kind === "vocab" || b.kind === "topics" || b.kind === "theory" || b.kind === "names" || b.kind === "poem" || b.kind === "poemhelp" || b.kind === "essaycheck" || b.kind === "selftest") && typeof b.prompt === "string") {
+  } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "words" || b.kind === "vocab" || b.kind === "topics" || b.kind === "theory" || b.kind === "names" || b.kind === "poem" || b.kind === "poemhelp" || b.kind === "essaycheck" || b.kind === "essaytask" || b.kind === "essayreport" || b.kind === "selftest") && typeof b.prompt === "string") {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     schema = SCHEMAS[b.kind];
   } else if (b.kind === "vbe" && typeof b.prompt === "string" && b.section && Object.hasOwn(VBE_SCHEMAS, b.section)) {
