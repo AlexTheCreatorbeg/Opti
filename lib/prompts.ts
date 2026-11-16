@@ -428,40 +428,13 @@ Reply with only JSON.` +
   );
 }
 
-// Topics for a reading with no material, picked at random in the browser so readings vary.
+// Topics for the English reading paper, picked at random in the browser so tests vary.
 export const READING_TOPICS = [
   "a recent science discovery", "new technology and how people use it", "an environmental or climate story", "space exploration",
   "health and psychology research", "a cultural event, film or book", "a sports story", "an unusual travel destination",
   "history or archaeology news", "animals and nature", "education and young people", "work, money and the economy",
   "food and how it is changing", "a social trend among teenagers", "art, music or design", "an inventor or entrepreneur",
 ];
-
-export function readingPrompt(material: string, n: string, topic: string, hasPhotos: boolean) {
-  const own = material.trim() || hasPhotos;
-  const tasks = `After the text add "## Tasks" with 5 multiple-choice questions (A–D) and 5 True / False / Not Given statements, numbered, like the Lithuanian English VBE reading paper, then "## Answers" with the answers and a one-line reason each.`;
-  const head = `You write reading practice for a Lithuanian high-school student preparing for the English VBE exam (B2–C1).
-Start your reply directly with "# " and the reading's title: no introduction, no notes about what you are going to do.
-Under the title write one italic line: text type · level · about N words.`;
-  if (own)
-    return (
-      head +
-      `
-Read the student's material (the text in <material> and/or the photos above) and write a NEW reading like it: the same text type, topic area, difficulty, register and roughly the same length. Write it yourself; never copy its sentences.
-If the material has tasks, make new tasks of the same kinds for your text, then "## Answers". If it has none: ${tasks}
-Markdown only, no HTML.` +
-      materialBlock(material) +
-      noteLine(n)
-    );
-  return (
-    head +
-    `
-Use web search to find one real, recent and interesting story about ${topic}, from a reputable news or magazine source. Then write an ORIGINAL article-style reading of 450–650 words about it in your own words, built on the facts you found. Never copy sentences from the source.
-${tasks}
-End with a line "*Source:* " and a Markdown link to the main article you used.
-Markdown only, no HTML.` +
-    noteLine(n)
-  );
-}
 
 export const TIMETABLE_PROMPT = `This is a photo of a Lithuanian school timetable. Read every lesson.
 Reply with only JSON: {"source": string, "days": [{"day": "Monday".."Sunday" in English, "lessons": [{"n": lesson number, "start": "HH:MM" or null, "end": "HH:MM" or null, "subject": subject name as written, "room": room or null}]}]}
