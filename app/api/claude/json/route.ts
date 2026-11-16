@@ -6,6 +6,7 @@ import { SOLVE_MAP_SCHEMA } from "@/lib/solveMap";
 import { STEP_WORK_SCHEMA } from "@/lib/stepWork";
 import { MATH_DIAGRAM_SCHEMA } from "@/lib/mathDiagram";
 import { ESSAY_CHECK_SCHEMA } from "@/lib/engSolve";
+import { SELF_TEST_SCHEMA } from "@/lib/selfTest";
 
 // Vercel's free plan stops a request after 300 s (its maximum); long Claude answers need all of it.
 export const maxDuration = 300;
@@ -160,6 +161,7 @@ const SCHEMAS = {
     additionalProperties: false,
   },
   essaycheck: ESSAY_CHECK_SCHEMA,
+  selftest: SELF_TEST_SCHEMA,
   timetable: {
     type: "object",
     properties: {
@@ -216,7 +218,7 @@ export async function POST(req: Request) {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     const sec = (b.section && Object.hasOwn(PHYS_SECTIONS, b.section) ? b.section : "work") as PhysSection;
     schema = b.kind === "solvemap" ? SOLVE_MAP_SCHEMA : b.kind === "stepwork" ? STEP_WORK_SCHEMA : b.kind === "mathdiagram" ? MATH_DIAGRAM_SCHEMA : b.kind === "physsplit" ? PHYS_SPLIT_SCHEMA : physSchema(sec);
-  } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "words" || b.kind === "vocab" || b.kind === "topics" || b.kind === "theory" || b.kind === "names" || b.kind === "poem" || b.kind === "poemhelp" || b.kind === "essaycheck") && typeof b.prompt === "string") {
+  } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "words" || b.kind === "vocab" || b.kind === "topics" || b.kind === "theory" || b.kind === "names" || b.kind === "poem" || b.kind === "poemhelp" || b.kind === "essaycheck" || b.kind === "selftest") && typeof b.prompt === "string") {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     schema = SCHEMAS[b.kind];
   } else if (b.kind === "timetable" && typeof b.image === "string" && IMAGE_TYPES.includes(b.mediaType as ImageType)) {
@@ -234,7 +236,7 @@ export async function POST(req: Request) {
     const msg = await claude().beta.messages.stream(
       {
         model: MODEL,
-        max_tokens: solve ? 64000 : 16000,
+        max_tokens: solve || b.kind === "selftest" ? 64000 : 16000,
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
         output_config: { effort, format: { type: "json_schema", schema } },
