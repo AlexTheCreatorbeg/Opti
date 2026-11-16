@@ -68,7 +68,7 @@ export const CUSTOM_KINDS: { key: SubjectKind; name: string; desc: string; eg: s
   { key: "lang", name: "Foreign language", desc: "Grammar rules, practice sentences and full answers with translations", eg: "German, Russian, French" },
 ];
 
-// Colours for new subjects, picked to sit well next to the built-in five on the dark UI.
+// Colours for new subjects, picked to sit well next to the built-in five on the white UI.
 export const PALETTE = ["#8b6cf0", "#2bb3c0", "#e0a020", "#e2557a", "#5bb85d", "#d0663b", "#4f7ee8", "#b06fd8", "#9aa3ad"];
 
 export const BUILTIN_CODES = new Set(SUBJECTS.map((s) => s.code));
