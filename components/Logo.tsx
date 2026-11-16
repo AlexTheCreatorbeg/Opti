@@ -1,4 +1,5 @@
-// Opti's mark: a ring with an off-centre ring inside it (the logo Alan drew).
+// Opti's mark: a ring with an off-centre ring inside it (the logo Alan drew),
+// in white on the blue-cyan gradient tile.
 export const LOGO_PATH =
   "M45 0a45 45 0 1 0 0 90a45 45 0 1 0 0-90Z" +
   "M49.5 5a36 36 0 1 0 0 72a36 36 0 1 0 0-72Z" +
@@ -8,7 +9,7 @@ export const LOGO_PATH =
 export default function Logo() {
   return (
     <div className="brand">
-      <svg className="logo" viewBox="0 0 90 90" aria-hidden="true"><path d={LOGO_PATH} fillRule="evenodd" fill="currentColor" /></svg>
+      <span className="logo" aria-hidden="true"><svg viewBox="0 0 90 90"><path d={LOGO_PATH} fillRule="evenodd" fill="currentColor" /></svg></span>
       <b>opti</b>
     </div>
   );
