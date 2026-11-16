@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { claudeErr, painter, readStream } from "@/lib/client";
+import { claudeErr } from "@/lib/client";
 import { addCards, loadCache, loadDecks, saveCache, saveDecks } from "@/lib/cardSync";
 import { ENG_KEYS, ENG_SKILLS, VOCAB_DECK, words, type EngSkill, type EngVocab } from "@/lib/engSolve";
 import { photoError, readPhoto } from "@/lib/photos";
-import { READING_TOPICS, readingPrompt, wordCardsPrompt } from "@/lib/prompts";
+import { READING_TOPICS, wordCardsPrompt } from "@/lib/prompts";
+import { LETTERS, VBE_KINDS, allText, answerLabel, buildPart, emptyTest, instructions, isTest, itemNo, score, vbePrompt, type Bit, type VbeKind, type VbePart, type VbeTest } from "@/lib/vbeReading";
 import { cleanDeck, typedDiff, typedRight } from "@/lib/srs";
 import { lsGet, lsSet } from "@/lib/storage";
 import type { Photo } from "@/lib/types";
@@ -280,70 +281,202 @@ function Vocab({ start, photos: given, claudeOk, onTimer, onStudy }: { start: { 
   );
 }
 
-// ---------- Reading ----------
+// ---------- Reading: a VBE reading paper, made at once ----------
 
-function Reading({ photos: given, claudeOk, onTimer, onWords }: { photos: Photo[]; claudeOk: boolean; onTimer: (l: string) => void; onWords: (text: string) => void }) {
-  const [text, setText] = useState("");
-  const [photos, setPhotos] = useState<Photo[]>(given);
-  const [note, setNote] = useState("");
-  const [out, setOut] = useState(() => lsGet<string>(ENG_KEYS.reading, ""));
-  const [busy, setBusy] = useState("");
-  const [err, setErr] = useState("");
-  const [answers, setAnswers] = useState(false);
+// A test is kept when it was started and not yet checked; otherwise opening Reading makes a new one.
+const inProgress = (t: VbeTest | null) => !!t && !t.checked && t.picks.some((r) => r.some((c) => c !== null));
+
+function Reading({ claudeOk, onTimer, onWords }: { claudeOk: boolean; onTimer: (l: string) => void; onWords: (text: string) => void }) {
+  const [test, setTestState] = useState<VbeTest | null>(() => { const t = lsGet<unknown>(ENG_KEYS.reading, null); return isTest(t) && t.parts.every(Boolean) ? t : null; });
+  const [busy, setBusy] = useState(false);
+  const [errs, setErrs] = useState<string[]>(["", "", "", ""]);
   const ctl = useRef<AbortController | null>(null);
-  useEffect(() => () => ctl.current?.abort(), []);
-  const at = out.search(/\n##\s+Answers/i);
-  const body = at >= 0 ? out.slice(0, at) : out;
-  const ans = at >= 0 ? out.slice(at) : "";
+  const setTest = (f: (t: VbeTest) => VbeTest) => setTestState((t) => { if (!t) return t; const n = f(t); if (n.parts.every(Boolean)) lsSet(ENG_KEYS.reading, n); return n; });
 
-  async function run() {
-    if (busy) return;
-    if (!claudeOk) return setErr(claudeErr("no_key"));
-    const web = !text.trim() && !photos.length;
-    setErr(""); setOut(""); setAnswers(false);
-    setBusy(web ? "Finding a real story on the web and writing your reading… this can take a minute or two." : "Writing a new reading like yours… this can take a minute.");
-    onTimer("Reading");
-    ctl.current = new AbortController();
-    const topic = READING_TOPICS[Math.floor(Math.random() * READING_TOPICS.length)];
-    let latest = "";
-    const p = painter(() => setOut(latest));
-    const r = await readStream({ prompt: readingPrompt(text, note.trim(), topic, photos.length > 0), images: media(photos), web }, ctl.current.signal, (t) => { latest = t; p.schedule(); });
-    p.stop();
-    if (r.text) { setOut(r.text); lsSet(ENG_KEYS.reading, r.text); }
-    if (r.err) setErr(r.err);
-    setBusy("");
+  async function makePart(k: number, kind: VbeKind, topic: string, signal: AbortSignal) {
+    for (let tries = 0; ; tries++) {
+      try {
+        const part = buildPart(kind, await postJsonAnswer({ kind: "vbe", section: kind, prompt: vbePrompt(kind, topic) }, signal));
+        setTest((t) => ({ ...t, parts: t.parts.map((p, i) => (i === k ? part : p)) }));
+        return;
+      } catch (e) {
+        if (signal.aborted) return;
+        // A part in the wrong shape is written again once.
+        if (tries < 1 && e instanceof Error && /wrong shape/.test(e.message)) continue;
+        setErrs((x) => x.map((v, i) => (i === k ? (e instanceof Error ? e.message : String(e)) : v)));
+        return;
+      }
+    }
   }
 
+  async function run() {
+    if (!claudeOk) { setErrs([claudeErr("no_key"), "", "", ""]); return; }
+    ctl.current?.abort();
+    const c = (ctl.current = new AbortController());
+    setErrs(["", "", "", ""]);
+    setTestState(emptyTest());
+    setBusy(true);
+    onTimer("Reading");
+    // Four different topics, so the paper feels like a real one.
+    const topics = [...READING_TOPICS].sort(() => Math.random() - 0.5).slice(0, 4);
+    await Promise.all(VBE_KINDS.map((kind, k) => makePart(k, kind, topics[k], c.signal)));
+    if (!c.signal.aborted) setBusy(false);
+  }
+
+  // Opening Reading makes a new paper straight away, unless one is half done.
+  useEffect(() => {
+    if (!inProgress(test)) run();
+    return () => ctl.current?.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const pick = (k: number, i: number, v: number | null) => setTest((t) => (t.checked ? t : { ...t, picks: t.picks.map((r, a) => (a === k ? r.map((c, b) => (b === i ? v : c)) : r)) }));
+  const ready = !!test && test.parts.every(Boolean);
+  const answered = test ? test.picks.flat().filter((c) => c !== null).length : 0;
+  const sc = test ? score(test) : null;
+
   return (
-    <div className="enpane">
-      <div className="engrid">
-        <div className="encol">
-          <p className="note enintro">Upload a reading from class or an exam paper. Opti writes a new one of the same type, topic and level, with tasks like yours and the answers. Nothing uploaded: a reading about a real story from the web.</p>
-          <MaterialBox id="enRead" label="Your reading" placeholder="Paste a reading or exam text here, or add a photo of the page…" text={text} setText={setText} photos={photos} setPhotos={setPhotos} />
-          <div>
-            <label className="lbl" htmlFor="enReadNote">Anything to add? <span className="segsub">(optional, e.g. &quot;shorter&quot; or &quot;about sport&quot;)</span></label>
-            <input className="field" id="enReadNote" value={note} onChange={(e) => setNote(e.target.value)} />
-          </div>
-          <div className="enrow"><button className="btn" type="button" disabled={!!busy} onClick={run}>{text.trim() || photos.length ? "Make a reading like this" : "Make a reading from the web"}</button></div>
-          {busy && <Busy text={busy} onStop={() => ctl.current?.abort()} />}
-          {err && <div className="msg bad" role="alert">{err}</div>}
+    <div className="enpane vbe">
+      <div className="vbetop">
+        <div>
+          <h2 className="vbeh">Reading · VBE practice paper</h2>
+          <p className="note">4 parts, 20 points. Choose your answers, then press Check answers at the end. {busy ? "Each part shows up as soon as it is written." : ""}</p>
         </div>
-        <div className="encol">
-          {!out ? (
-            <div className="enempty"><b>No reading yet</b><span className="note">Your new reading shows up here, with its tasks.</span></div>
+        <div className="enrow">
+          {ready && !busy && <button className="btn ghost sm" type="button" onClick={() => onWords(allText(test!))}>Learn its words</button>}
+          <button className="btn ghost sm" type="button" disabled={busy} onClick={run}>New test</button>
+        </div>
+      </div>
+      {test?.checked && sc && (
+        <div className="vbescore" role="status">
+          <b>{sc.total} / 20</b>
+          <span>{sc.per.map((n, k) => `Part ${k + 1}: ${n}/5`).join(" · ")}</span>
+        </div>
+      )}
+      {test && test.parts.map((p, k) => (
+        p ? <VbePartView key={k} k={k} p={p} picks={test.picks[k]} checked={test.checked} points={sc?.per[k] || 0} onPick={(i, v) => pick(k, i, v)} />
+          : (
+            <section key={k} className="vbepart">
+              <h3>Part {k + 1}</h3>
+              {errs[k] ? (
+                <div className="msg bad" role="alert">{errs[k]} <button className="linkbtn" type="button" onClick={() => { setErrs((x) => x.map((v, i) => (i === k ? "" : v))); makePart(k, VBE_KINDS[k], READING_TOPICS[Math.floor(Math.random() * READING_TOPICS.length)], (ctl.current ||= new AbortController()).signal); }}>Try again</button></div>
+              ) : <Busy text={["Writing the text and its headings…", "Writing the text and its questions…", "Writing the text and taking sentences out…", "Writing the article and its summary…"][k]} />}
+            </section>
+          )
+      ))}
+      {ready && (
+        <div className="vbefoot">
+          {!test!.checked ? (
+            <>
+              <span className="note">{answered} of 20 answered</span>
+              <button className="btn" type="button" onClick={() => setTest((t) => ({ ...t, checked: true }))}>Check answers</button>
+            </>
           ) : (
             <>
-              <div className="enrow">
-                {!busy && <button className="btn ghost sm" type="button" onClick={() => onWords(body.split(/\n##\s+Tasks/i)[0])}>Learn its words</button>}
-                {!busy && ans && <button className="btn ghost sm" type="button" aria-pressed={answers} onClick={() => setAnswers(!answers)}>{answers ? "Hide answers" : "Show answers"}</button>}
-              </div>
-              <div className="enread"><Prose text={body} />{answers && <Prose text={ans} />}</div>
-              {!busy && ans && !answers && <p className="note">Do the tasks first, then press Show answers to check.</p>}
+              <span className="note">You got {sc!.total} of 20. Wrong answers show the right one and why.</span>
+              <button className="btn" type="button" onClick={run}>New test</button>
             </>
           )}
         </div>
-      </div>
+      )}
     </div>
+  );
+}
+
+// A dropdown answer, like the exam's: a letter, or a word for the summary.
+function Pick({ id, label, opts, value, right, checked, onPick, example }: {
+  id: string; label: string; opts: string[]; value: number | null; right: number; checked: boolean; onPick?: (v: number | null) => void; example?: boolean;
+}) {
+  const mark = example ? "" : checked ? (value === right ? " right" : " wrong") : "";
+  return (
+    <select id={id} aria-label={label} className={"field vbesel" + mark} disabled={example || checked} value={example ? right : value ?? ""} onChange={(e) => onPick?.(e.target.value === "" ? null : Number(e.target.value))}>
+      {!example && <option value="">…</option>}
+      {opts.map((o, i) => <option key={i} value={i}>{o}</option>)}
+    </select>
+  );
+}
+
+function VbePartView({ k, p, picks, checked, points, onPick }: { k: number; p: VbePart; picks: (number | null)[]; checked: boolean; points: number; onPick: (i: number, v: number | null) => void }) {
+  const no = (i: number) => itemNo(k, i - 1); // i: 1–5 within the part
+  const sel = (gap: number, opts: string[]) => (
+    <span className="vbegap">
+      <b>({gap === 0 ? 0 : no(gap)})</b>
+      <Pick id={`vbe${k}-${gap}`} label={gap === 0 ? "Example 0" : `Question ${no(gap)}`} opts={opts} value={gap === 0 ? 0 : picks[gap - 1]} right={p.key[gap]} checked={checked} example={gap === 0} onPick={(v) => onPick(gap - 1, v)} />
+    </span>
+  );
+  const bits = (b: Bit[], opts: (g: number) => string[]) => b.map((x, i) => (typeof x === "string" ? <span key={i}>{x}</span> : <span key={i}>{sel(x.gap, opts(x.gap))}</span>));
+  const list = (items: string[]) => (
+    <ol className="vbelist">
+      {items.map((t, i) => <li key={i} className={i === 0 ? "ex" : ""}><b>{LETTERS[i]}</b><span>{t}</span></li>)}
+    </ol>
+  );
+
+  return (
+    <section className="vbepart" aria-labelledby={`vbeP${k}`}>
+      <div className="vbephead">
+        <h3 id={`vbeP${k}`}>Part {k + 1}</h3>
+        {checked && <span className={"pill" + (points === 5 ? " done" : "")}>{points} / 5</span>}
+      </div>
+      <p className="vbeinstr">{instructions(k, p).split("**").map((t, i) => (i % 2 ? <b key={i}>{t}</b> : t))}</p>
+      <div className="vbegrid">
+        <div className="vbetext">
+          <h4>{p.title}</h4>
+          {p.kind === "headings" && p.paras.map((t, i) => (
+            <div key={i} className="vbepara">
+              {sel(i, p.list.map((t, j) => `${LETTERS[j]} · ${t}`))}
+              <p>{t}</p>
+            </div>
+          ))}
+          {p.kind === "gaps" && p.paras.map((b, i) => <p key={i}>{bits(b, () => p.list.map((t, j) => `${LETTERS[j]} · ${t}`))}</p>)}
+          {(p.kind === "mcq" || p.kind === "summary") && p.paras.map((t, i) => <p key={i}>{t}</p>)}
+        </div>
+        <div className="vbetask">
+          {(p.kind === "headings" || p.kind === "gaps") && list(p.list)}
+          {p.kind === "mcq" && (
+            <ol className="vbeqs">
+              {p.qs.map((q, i) => (
+                <li key={i} className={i === 0 ? "ex" : ""}>
+                  <b className="vbeq"><span>({i === 0 ? 0 : no(i)})</span> {q.q}</b>
+                  <div className="vbeopts" role="radiogroup" aria-label={i === 0 ? "Example 0" : `Question ${no(i)}`}>
+                    {q.opts.map((o, j) => {
+                      const on = i === 0 ? j === p.key[0] : picks[i - 1] === j;
+                      const mark = checked && i > 0 ? (j === p.key[i] ? " right" : on ? " wrong" : "") : "";
+                      return (
+                        <button key={j} type="button" role="radio" aria-checked={on} disabled={i === 0 || checked} className={"vbeopt" + (on ? " on" : "") + mark} onClick={() => onPick(i - 1, on ? null : j)}>
+                          <b>{LETTERS[j]}</b><span>{o}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+          {p.kind === "summary" && (
+            <div className="vbesum">
+              <h4>Summary</h4>
+              <p>{bits(p.summary, (g) => p.opts[g])}</p>
+            </div>
+          )}
+        </div>
+      </div>
+      {checked && (
+        <ol className="vbekey">
+          {[1, 2, 3, 4, 5].map((i) => {
+            const ok = picks[i - 1] === p.key[i];
+            return (
+              <li key={i} className={ok ? "right" : "wrong"}>
+                <b>{no(i)}</b>
+                <span>
+                  {ok ? <>Right: <b>{answerLabel(p, i, p.key[i])}</b></> : <>{picks[i - 1] === null ? "No answer" : <>You chose <s>{answerLabel(p, i, picks[i - 1]!)}</s></>} · Right: <b>{answerLabel(p, i, p.key[i])}</b></>}
+                  {p.why[i] && <span className="note"> {p.why[i]}</span>}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
   );
 }
 
@@ -406,7 +539,7 @@ export default function EngSolve(p: EngSolveProps) {
         </div>
         <div className="enbody">
           {seen.has("vocab") && <div hidden={skill !== "vocab"}><Vocab key={toVocab?.go || 0} start={toVocab} photos={p.photos} claudeOk={p.claudeOk} onTimer={p.onTimer} onStudy={p.onStudy} /></div>}
-          {seen.has("reading") && <div hidden={skill !== "reading"}><Reading photos={p.photos} claudeOk={p.claudeOk} onTimer={p.onTimer} onWords={(text) => { setToVocab({ text, go: Date.now() }); setSkill("vocab"); }} /></div>}
+          {seen.has("reading") && <div hidden={skill !== "reading"}><Reading claudeOk={p.claudeOk} onTimer={p.onTimer} onWords={(text) => { setToVocab({ text, go: Date.now() }); setSkill("vocab"); }} /></div>}
           {seen.has("writing") && <div hidden={skill !== "writing"}><EngWriting claudeOk={p.claudeOk} onTimer={p.onTimer} /></div>}
           {seen.has("exercises") && <div hidden={skill !== "exercises"}><Exercises photos={p.photos} homework={p.homework} onExercises={p.onExercises} /></div>}
         </div>

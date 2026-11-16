@@ -6,6 +6,7 @@ import { SOLVE_MAP_SCHEMA } from "@/lib/solveMap";
 import { STEP_WORK_SCHEMA } from "@/lib/stepWork";
 import { MATH_DIAGRAM_SCHEMA } from "@/lib/mathDiagram";
 import { ESSAY_REPORT_SCHEMA, ESSAY_TASK_SCHEMA, PART_CHECK_SCHEMA } from "@/lib/engWriting";
+import { VBE_SCHEMAS } from "@/lib/vbeReading";
 import { SELF_TEST_SCHEMA } from "@/lib/selfTest";
 
 // Vercel's free plan stops a request after 300 s (its maximum); long Claude answers need all of it.
@@ -215,7 +216,7 @@ export async function POST(req: Request) {
   const effort = solve && (b.effort === "low" || b.effort === "high") ? b.effort : b.kind === "names" || b.kind === "physsplit" ? "low" : "medium";
 
   let content: UserContent;
-  let schema: (typeof SCHEMAS)[keyof typeof SCHEMAS] | typeof SOLVE_MAP_SCHEMA | typeof STEP_WORK_SCHEMA | typeof MATH_DIAGRAM_SCHEMA | ReturnType<typeof physSchema> | typeof PHYS_SPLIT_SCHEMA;
+  let schema: (typeof SCHEMAS)[keyof typeof SCHEMAS] | (typeof VBE_SCHEMAS)[keyof typeof VBE_SCHEMAS] | typeof SOLVE_MAP_SCHEMA | typeof STEP_WORK_SCHEMA | typeof MATH_DIAGRAM_SCHEMA | ReturnType<typeof physSchema> | typeof PHYS_SPLIT_SCHEMA;
   if ((solve || b.kind === "physsplit") && typeof b.prompt === "string") {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     const sec = (b.section && Object.hasOwn(PHYS_SECTIONS, b.section) ? b.section : "work") as PhysSection;
@@ -223,6 +224,10 @@ export async function POST(req: Request) {
   } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "words" || b.kind === "vocab" || b.kind === "topics" || b.kind === "theory" || b.kind === "names" || b.kind === "poem" || b.kind === "poemhelp" || b.kind === "essaycheck" || b.kind === "essaytask" || b.kind === "essayreport" || b.kind === "selftest") && typeof b.prompt === "string") {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     schema = SCHEMAS[b.kind];
+  } else if (b.kind === "vbe" && typeof b.prompt === "string" && b.section && Object.hasOwn(VBE_SCHEMAS, b.section)) {
+    // One part of an English VBE reading paper; nothing uploaded.
+    content = b.prompt.slice(0, 20000);
+    schema = VBE_SCHEMAS[b.section as keyof typeof VBE_SCHEMAS];
   } else if (b.kind === "timetable" && typeof b.image === "string" && IMAGE_TYPES.includes(b.mediaType as ImageType)) {
     content = [
       { type: "image", source: { type: "base64", media_type: b.mediaType as ImageType, data: b.image } },
