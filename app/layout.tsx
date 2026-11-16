@@ -1,9 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import { Inter, JetBrains_Mono, Poppins } from "next/font/google";
 import Script from "next/script";
 import "./globals.css";
 
 const body = Inter({ variable: "--font-body", subsets: ["latin", "latin-ext"] });
+// Only the "opti" wordmark next to the logo uses it.
+const brand = Poppins({ variable: "--font-brand", subsets: ["latin"], weight: ["600"] });
 const mono = JetBrains_Mono({ variable: "--font-mono", subsets: ["latin", "latin-ext"], weight: ["500"] });
 
 export const metadata: Metadata = {
@@ -27,7 +29,7 @@ const MATHJAX_CONFIG = `window.MathJax = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${body.variable} ${mono.variable}`}>
+    <html lang="en" className={`${body.variable} ${mono.variable} ${brand.variable}`}>
       <body>
         {children}
         <Script id="mathjax-config" strategy="beforeInteractive">{MATHJAX_CONFIG}</Script>

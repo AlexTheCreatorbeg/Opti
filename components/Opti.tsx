@@ -41,6 +41,7 @@ import SubjectEditor from "./SubjectEditor";
 import Timetable from "./Timetable";
 import Calendar from "./Calendar";
 import { useArmed } from "./useArmed";
+import Logo from "./Logo";
 
 // The language a subject's notes are named in.
 const noteLang = (s: Subject): "lt" | "en" => (s.lang === "en" || s.kind === "eng" ? "en" : "lt");
@@ -1310,7 +1311,7 @@ export default function Opti() {
       )}
 
       <header className="top">
-        <div className="brand"><div className="logo" aria-hidden="true">O</div><b>Opti</b></div>
+        <Logo />
         <div className="modesw" role="radiogroup" aria-label="Mode">
           {MODES.map((m) => (
             <button key={m.key} type="button" role="radio" aria-checked={mode === m.key} onClick={() => setMode(m.key)}>
