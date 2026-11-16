@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Logo from "@/components/Logo";
 
 export const metadata: Metadata = { title: "Opti · Log in" };
 
@@ -8,7 +9,7 @@ export default async function Login({ searchParams }: PageProps<"/login">) {
   return (
     <div className="wrap">
       <form className="card login" method="post" action="/api/login">
-        <div className="brand"><div className="logo" aria-hidden="true">O</div><b>Opti</b></div>
+        <Logo />
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <label className="lbl" htmlFor="pw">Password</label>
           <input className="field" id="pw" name="password" type="password" autoComplete="current-password" required autoFocus />
