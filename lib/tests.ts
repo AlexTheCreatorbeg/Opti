@@ -33,9 +33,10 @@ export const isUpcoming = (t: TestRow, now = Date.now()) => t.status !== "Done" 
 // Study time that counts fully towards being ready for a test.
 export const STUDY_GOAL_MS = 60 * 60000;
 
-// How ready the student is: homework finished, a review read, a mock test done,
-// flashcards made and time spent on it. pct weighs them into one number.
-export function readiness(t: TestRow, tasks: TaskRow[] | null, notes: NoteRow[] | null, sessions: Session[]) {
+// How ready the student is: a review read, the test made, how much of its active recall they
+// knew last time, flashcards made and time spent on it (and, on older tests, homework finished).
+// pct weighs them into one number.
+export function readiness(t: TestRow, tasks: TaskRow[] | null, notes: NoteRow[] | null, sessions: Session[], recall: { known: number; total: number } | null = null) {
   const mine = t.taskIds.map((id) => (tasks || []).find((x) => x.id === id)).filter((x): x is TaskRow => !!x);
   const open = mine.filter((x) => x.status !== "Done");
   const outs = (notes || []).filter((n) => t.noteIds.includes(n.id));
@@ -45,8 +46,14 @@ export function readiness(t: TestRow, tasks: TaskRow[] | null, notes: NoteRow[] 
     .reduce((a, s) => a + s.ms, 0);
   const review = has("review"), mock = has("mock"), cards = has("cards");
   const done = mine.length - open.length;
-  const pct = Math.round(45 * (mine.length ? done / mine.length : 0) + 20 * +review + 15 * +mock + 5 * +cards + 15 * Math.min(1, ms / STUDY_GOAL_MS));
-  return { total: mine.length, done, open, review, mock, cards, ms, pct };
+  const known = recall && recall.total ? recall.known / recall.total : 0;
+  const time = Math.min(1, ms / STUDY_GOAL_MS);
+  const pct = Math.round(
+    mine.length
+      ? 35 * (done / mine.length) + 15 * +review + 10 * +mock + 20 * known + 5 * +cards + 15 * time
+      : 25 * +review + 10 * +mock + 35 * known + 10 * +cards + 20 * time,
+  );
+  return { total: mine.length, done, open, review, mock, cards, known, ms, pct };
 }
 
 // Tasks grouped by textbook page: the topics to offer before Claude has grouped them.
