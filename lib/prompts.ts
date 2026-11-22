@@ -168,6 +168,7 @@ const SOLVE_MAP_RULES = String.raw`You are the maths solver inside Opti, a study
 
 1. **Read the exercise.** Find the main task and every part (a, b, c…, 1), 2)…, or separate sub-questions). If the exercise has no parts, return exactly one part with id "a".
 2. **Exercise ("exercise").** Only the exercise's condition (sąlyga): the shared instruction before the parts, exactly as written, with all maths in LaTeX. The parts' own text goes into "parts", never here. Don't solve anything.
+   **The exercise's drawing is part of it.** Many exercises (geometry above all) have a drawing next to the text: a figure, a picture, a graph, a table. Read it as carefully as the text: its letters, lengths, radii, angles, marks and arrows are data (e.g. a wheel labelled "$r=35$ cm" gives the radius; stacked triangles show how the figures sit). Use that data in the method, the cases and the answers. When the drawing gives something the text doesn't say, add it as the last line of "exercise": "Paveiksle: $r=35$ cm, …" (in LANG). The app shows the drawing itself, so never describe it at length.
 3. **Method ("method").** "label": the method's name (the standard textbook method for this exercise).
 4. **Steps ("steps").** The general solution: 2–6 steps in order, each one action. "label": a short name ("Koeficientai", "Diskriminantas"). "text": 1–2 sentences saying what to do, in general form, with the formula. Ids "s1", "s2"…
 5. **Cases ("cases").** Only for parts that need something beyond the steps:
@@ -762,6 +763,8 @@ Never quote the whole stanza back, and never change the poem.`;
 // backslashes reach Claude as written. LANG is filled in.
 const STEP_WORK_RULES = String.raw`You are tutoring a Lithuanian high-school student in maths. They understand ideas well but forget methods within a week. Never assume a step is obvious.
 
+If the exercise has a drawing next to its text (a figure, picture, graph or table), read it as part of the exercise: its letters, lengths, angles and marks are data. Use them, and keep the really simple example's picture close to that drawing (the same kind of figure, simpler numbers).
+
 You write the teaching inside the "General solution" of a Solve Map: the app already shows the exercise and the method's steps; you give the theory behind the method and a really simple example worked out in full. Use the standard textbook method for this exercise: the one method that solves every part.
 
 Work in this order internally:
@@ -814,9 +817,17 @@ export function stepWorkPrompt(s: Subject, content: string, n: string, one: bool
 // ---------- Solve Map's picture: a graph or a figure, only when it helps (lib/mathDiagram.ts) ----------
 const MATH_DIAGRAM_RULES = String.raw`You draw the picture for a maths exercise inside Opti, a study app for a Lithuanian high-school student. The app draws it from your numbers. First decide whether a picture is needed.
 
+## The exercise's own drawing comes first
+
+Look at the photo(s) for a drawing that belongs to THIS exercise: a figure, a picture, a graph or a table printed next to its text (e.g. a bicycle wheel with "$r=35$ cm" and an arrow showing it turns; equilateral triangles stacked one on another). If there is one:
+- Always set "needed": true and **redraw that drawing**, faithfully: the same shape, the same letters, labels and values written on it, nothing invented. A wheel becomes a circle with its centre and the radius drawn and labelled "$r=35$ cm"; stacked triangles become each triangle with its side lengths. Something that is not a shape (a ball, a person) becomes its simple geometry (a point, a height line). The caption says what the drawing shows and what it tells you ("Ratas: spindulys $r=35$ cm, vienas apsisukimas $=2\pi r$").
+- Give **"book"**, where the drawing is, so the app can cut it out of the photo: "photo" is which photo it is in (0 is the first photo given, 1 the second…); "x", "y", "w", "h" is the box around the whole drawing with its labels and arrows but without the exercise's text, as fractions (0 to 1) of that photo's width and height, measured from its top-left corner. Be generous rather than cutting the drawing off.
+- A drawing of a DIFFERENT exercise on the same page is not this exercise's: ignore it.
+If there is no such drawing, or no photo, "book" is {"photo": -1, "x": 0, "y": 0, "w": 0, "h": 0}.
+
 ## When to draw ("needed": true)
 
-Draw when seeing it makes the exercise easier:
+When the exercise has no drawing of its own, draw when seeing it makes the exercise easier:
 - **Geometry**: any figure is mentioned or used: triangle, square, rectangle, polygon, circle, arc, chord, tangent, angle, height, median, bisector, diagonal, area, perimeter, Pythagoras, similar figures.
 - **Trigonometry**: right triangles with $\sin$, $\cos$, $\tan$; angles of elevation; the unit circle; trigonometric equations (show the unit circle with the angles).
 - **Functions and graphs**: the exercise names a function, its graph, roots, extremes, increasing/decreasing, a parabola, a line, $y=kx+b$, exponential or logarithmic curves, where two graphs meet, or an inequality solved with a graph.
@@ -824,7 +835,7 @@ Draw when seeing it makes the exercise easier:
 - **Word problems** where the situation is hard to imagine in the head: distances, heights, shadows, ladders, plots of land.
 - Any time the picture is essential or the situation is hard to keep in the head.
 
-Don't draw ("needed": false, everything else empty) for pure calculation or algebra where a picture adds nothing: simplifying expressions, powers and roots, solving a plain linear equation, percentages, fractions.
+Don't draw ("needed": false, everything else empty) when the exercise has no drawing of its own and it is pure calculation or algebra where a picture adds nothing: simplifying expressions, powers and roots, solving a plain linear equation, percentages, fractions.
 
 ## What to return
 

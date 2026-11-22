@@ -553,6 +553,15 @@ body.resizing-rows,body.resizing-rows *{cursor:row-resize!important}
 .smcond .eyebrow{margin:0}
 .smcond .prose{max-width:none;font-size:15px}
 .smcond .prose :is(h1,h2,h3){margin:0 0 4px;font-size:16px}
+.smcond.fig{flex-direction:row;align-items:flex-start;gap:16px}
+.smcondtext{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.smbook{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:zoom-in;max-width:40%}
+.smbook img{display:block;max-width:100%;max-height:calc(30vh - 60px);min-height:80px;object-fit:contain;border-radius:4px}
+.smbook .note{font-size:12px;margin:0}
+.smbook:hover{border-color:var(--accent)}
+.smzoom{position:fixed;inset:0;z-index:200;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;background:rgba(15,23,42,.72);cursor:zoom-out}
+.smzoom img{max-width:min(92vw,900px);max-height:82vh;object-fit:contain;border-radius:8px;background:#fff}
+.smzoom .note{color:#fff}
 .smcondmain{display:flex;flex-direction:column;gap:2px;padding:0 0 10px;border-bottom:1px solid var(--line)}
 .smcondmain .prose{font-size:16px;font-weight:500}
 /* Parts like a textbook line: a round letter, then the task, side by side */
@@ -626,6 +635,8 @@ body.resizing-rows,body.resizing-rows *{cursor:row-resize!important}
   .smap{display:flex;flex-direction:column;gap:12px;overflow-y:auto}
   .smresize{display:none}
   .smcond{max-height:22vh}
+  .smbook{max-width:34%}
+  .smbook img{max-height:calc(22vh - 56px)}
   .smgraph{flex:none;height:52vh}
   .smside{flex:none;overflow:visible}
 }

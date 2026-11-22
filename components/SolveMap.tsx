@@ -289,7 +289,7 @@ function MapView({ map, slot, writing, active, sideW, onSideW }: { map: MapData;
               {!w && map.method.formulas.length > 0 && <Prose text={map.method.formulas.map((f) => "- " + f).join("\n")} />}
             </div>
           )}
-          {slot.diagram && <MathPicture d={slot.diagram} />}
+          {slot.diagram?.drawn && <MathPicture d={slot.diagram} />}
           {w && <Rules work={w} on={rules.on} onPick={rules.pick} />}
           {w && <Example work={w} on={rules.on} onPick={rules.pick} />}
           {!w && writing && (slot.work === undefined || slot.diagram === undefined) && (
@@ -471,10 +471,15 @@ export default function SolveMap(props: {
     ? { condition: map.exercise, parts: map.parts.map((p) => ({ label: p.label, text: p.text })) }
     : splitExercise(map?.exercise || cur?.exercise || "");
   const cond = [ex.condition, ...ex.parts.map((p) => `${p.label} ${p.text}`)].filter(Boolean).join("\n\n");
+  // The exercise's own drawing, cut out of the textbook photo (lib/mathDiagram.ts).
+  const crop = cur?.diagram?.crop || "";
+  const [zoom, setZoom] = useState(false);
+  const zoomRef = useRef(false);
+  useEffect(() => { zoomRef.current = zoom; }, [zoom]);
 
   useEffect(() => {
     boxRef.current?.querySelector<HTMLElement>(".wsclose")?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { if (zoomRef.current) setZoom(false); else onClose(); } };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
@@ -525,15 +530,31 @@ export default function SolveMap(props: {
             ))}
           </div>
         )}
-        <section className="smcond" aria-label="Exercise">
-          {ex.condition && <div className="smcondmain"><p className="eyebrow">Exercise</p><Prose text={ex.condition} /></div>}
-          {ex.parts.length > 0 && (
-            <div className="smcondparts">
-              {ex.parts.map((p, i) => <div key={i} className="smcondpart"><span className="badge">{p.label.replace(/\)$/, "")}</span><Prose text={p.text} /></div>)}
-            </div>
+        <section className={"smcond" + (crop ? " fig" : "")} aria-label="Exercise">
+          <div className="smcondtext">
+            {ex.condition && <div className="smcondmain"><p className="eyebrow">Exercise</p><Prose text={ex.condition} /></div>}
+            {ex.parts.length > 0 && (
+              <div className="smcondparts">
+                {ex.parts.map((p, i) => <div key={i} className="smcondpart"><span className="badge">{p.label.replace(/\)$/, "")}</span><Prose text={p.text} /></div>)}
+              </div>
+            )}
+            {!ex.condition && !ex.parts.length && <p className="note">{streaming ? "Reading the exercise from your photo…" : "No exercise text."}</p>}
+          </div>
+          {crop && (
+            <button type="button" className="smbook" onClick={() => setZoom(true)} title="Show the figure bigger">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={crop} alt="The exercise's figure from your book" />
+              <span className="note">Figure from your book</span>
+            </button>
           )}
-          {!ex.condition && !ex.parts.length && <p className="note">{streaming ? "Reading the exercise from your photo…" : "No exercise text."}</p>}
         </section>
+        {zoom && crop && (
+          <div className="smzoom" role="dialog" aria-label="The exercise's figure" onClick={() => setZoom(false)}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={crop} alt="The exercise's figure from your book" />
+            <span className="note">Click anywhere to close</span>
+          </div>
+        )}
         {maps.map((x, i) => (x.map ? <MapView key={i} map={x.map} slot={x} writing={streaming} active={i === at} sideW={sideW} onSideW={changeSide} /> : null))}
         {!map && (
           <div className="smwait">

@@ -257,7 +257,15 @@ export async function POST(req: Request) {
     const text = msg.content.map((c) => (c.type === "text" ? c.text : "")).join("");
     if (!text.trim()) return Response.json({ code: "empty" }, { status: 502 });
     try {
-      return Response.json({ data: JSON.parse(text) });
+      const data = JSON.parse(text);
+      // The exercise's own drawing is in one of the photos: send that photo back, so the
+      // browser can cut the figure out of it (Notion's photos never reach the browser otherwise).
+      if (b.kind === "mathdiagram" && Array.isArray(content)) {
+        const pics = content.filter((c) => c.type === "image");
+        const pic = pics[Number.isInteger(data?.book?.photo) ? data.book.photo : -1];
+        if (pic) return Response.json({ data, photo: { data: pic.source.data, mediaType: pic.source.media_type } });
+      }
+      return Response.json({ data });
     } catch {
       return Response.json({ code: "invalid_json" }, { status: 502 });
     }

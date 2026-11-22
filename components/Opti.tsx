@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CLAUDE_COPY, UiError, claudeErr, getJson, postJson, readStream } from "@/lib/client";
-import { photoError, readPhoto } from "@/lib/photos";
+import { cropPhoto, photoError, readPhoto } from "@/lib/photos";
 import { cardsPrompt, physPartPrompt, physSectionLine, physSolvePrompt, physSplitPrompt, conspectPrompt, exploreCardsPrompt, exploreConspectPrompt, learnPartPrompt, learnPrompt, materialLine, photoLine, solveMapPrompt, solvePartPrompt, stepWorkPrompt, mathDiagramPrompt, solvePrompt, solveTheoryPrompt, type MaterialKind } from "@/lib/prompts";
 import { cleanMap, cleanSlots, mapsToMd, splitExercise, type MapSlot } from "@/lib/solveMap";
 import { cleanWork } from "@/lib/stepWork";
@@ -597,7 +597,10 @@ export default function Opti() {
       try {
         const r = await fetch("/api/claude/json", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "mathdiagram", prompt: job.diagramPrompt, ...job.media, effort }), signal: ctl.signal });
         const j = await r.json().catch(() => ({}));
-        set(i, { diagram: r.ok ? cleanDiagram(j.data) : null });
+        const d = r.ok ? cleanDiagram(j.data) : null;
+        // The exercise's own drawing, cut out of the photo it is in.
+        if (d?.book && j.photo) d.crop = await cropPhoto(j.photo, d.book);
+        set(i, { diagram: d && (d.drawn || d.crop) ? d : null });
       } catch (e) {
         if ((e as Error).name === "AbortError") throw e;
         set(i, { diagram: null });
