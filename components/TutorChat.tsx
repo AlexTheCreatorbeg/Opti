@@ -17,6 +17,14 @@ const ASKS = {
   en: ["Explain the exercise simply", "Give me a hint", "Explain the first step", "Show me the full solution"],
 };
 
+// Opens the tutor chat on the screen and asks it this question (the "Check yourself"
+// questions after a Solve use it). With an answer still being written, the question
+// waits in the box instead.
+const ASK_EVENT = "opti:ask-tutor";
+export function askTutor(text: string) {
+  window.dispatchEvent(new CustomEvent(ASK_EVENT, { detail: text }));
+}
+
 export default function TutorChat({ subject, lang, chatKey, exercise, solution, ready, asks }: {
   subject: string;
   lang: "lt" | "en";
@@ -36,6 +44,20 @@ export default function TutorChat({ subject, lang, chatKey, exercise, solution, 
   const msgs = chats[chatKey] || [];
 
   useEffect(() => () => ctlRef.current?.abort(), []);
+  // askTutor from elsewhere on the screen: open, then send (or leave it in the box).
+  const askRef = useRef<(q: string) => void>(() => {});
+  useEffect(() => {
+    askRef.current = (q: string) => {
+      setOpen(true);
+      if (busy || !ready) setDraft(q);
+      else send(q);
+    };
+  });
+  useEffect(() => {
+    const on = (e: Event) => { const q = (e as CustomEvent).detail; if (typeof q === "string" && q.trim()) askRef.current(q); };
+    window.addEventListener(ASK_EVENT, on);
+    return () => window.removeEventListener(ASK_EVENT, on);
+  }, []);
   useEffect(() => { if (open) inputRef.current?.focus(); }, [open, chatKey]);
   useEffect(() => {
     const el = listRef.current;

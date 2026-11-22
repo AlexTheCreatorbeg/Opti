@@ -8,6 +8,7 @@ import { MATH_DIAGRAM_SCHEMA } from "@/lib/mathDiagram";
 import { ESSAY_REPORT_SCHEMA, ESSAY_TASK_SCHEMA, PART_CHECK_SCHEMA } from "@/lib/engWriting";
 import { VBE_SCHEMAS } from "@/lib/vbeReading";
 import { SELF_TEST_SCHEMA } from "@/lib/selfTest";
+import { CHECK_Q_SCHEMA } from "@/lib/checkQuestions";
 
 // Vercel's free plan stops a request after 300 s (its maximum); long Claude answers need all of it.
 export const maxDuration = 300;
@@ -212,12 +213,16 @@ export async function POST(req: Request) {
   const b = (await req.json().catch(() => ({}))) as { kind?: string; section?: string; prompt?: string; image?: string; mediaType?: string; images?: unknown; pagePhotos?: unknown; effort?: string };
   // Solve Map and Physics Solve follow Solve's speed setting; naming notes is quick; everything else thinks at "medium".
   const solve = b.kind === "solvemap" || b.kind === "physsolve" || b.kind === "stepwork" || b.kind === "mathdiagram";
-  // Reading a physics exercise into its parts (physsplit) is quick too.
-  const effort = solve && (b.effort === "low" || b.effort === "high") ? b.effort : b.kind === "names" || b.kind === "physsplit" ? "low" : "medium";
+  // Reading a physics exercise into its parts (physsplit) and the check questions after a Solve are quick too.
+  const effort = solve && (b.effort === "low" || b.effort === "high") ? b.effort : b.kind === "names" || b.kind === "physsplit" || b.kind === "checkq" ? "low" : "medium";
 
   let content: UserContent;
-  let schema: (typeof SCHEMAS)[keyof typeof SCHEMAS] | (typeof VBE_SCHEMAS)[keyof typeof VBE_SCHEMAS] | typeof SOLVE_MAP_SCHEMA | typeof STEP_WORK_SCHEMA | typeof MATH_DIAGRAM_SCHEMA | ReturnType<typeof physSchema> | typeof PHYS_SPLIT_SCHEMA;
-  if ((solve || b.kind === "physsplit") && typeof b.prompt === "string") {
+  let schema: (typeof SCHEMAS)[keyof typeof SCHEMAS] | (typeof VBE_SCHEMAS)[keyof typeof VBE_SCHEMAS] | typeof SOLVE_MAP_SCHEMA | typeof STEP_WORK_SCHEMA | typeof MATH_DIAGRAM_SCHEMA | ReturnType<typeof physSchema> | typeof PHYS_SPLIT_SCHEMA | typeof CHECK_Q_SCHEMA;
+  if (b.kind === "checkq" && typeof b.prompt === "string") {
+    // The questions after a Solve: only the exercise and solution text, nothing uploaded.
+    content = b.prompt.slice(0, 70000);
+    schema = CHECK_Q_SCHEMA;
+  } else if ((solve || b.kind === "physsplit") && typeof b.prompt === "string") {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     const sec = (b.section && Object.hasOwn(PHYS_SECTIONS, b.section) ? b.section : "work") as PhysSection;
     schema = b.kind === "solvemap" ? SOLVE_MAP_SCHEMA : b.kind === "stepwork" ? STEP_WORK_SCHEMA : b.kind === "mathdiagram" ? MATH_DIAGRAM_SCHEMA : b.kind === "physsplit" ? PHYS_SPLIT_SCHEMA : physSchema(sec);

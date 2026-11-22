@@ -5,6 +5,7 @@ import { isWhole, mapToMd, splitExercise, type MapSlot, type SolveMap as MapData
 import Prose, { Maths } from "./Prose";
 import { plainTex } from "@/lib/tex";
 import TutorChat from "./TutorChat";
+import CheckYourself from "./CheckYourself";
 import MathPicture from "./MathPicture";
 import { Example, Rules, useRulePick } from "./StepWork";
 
@@ -65,7 +66,8 @@ function build(map: MapData) {
 // Drag a bubble to move it, drag the background to move around, scroll or pinch to zoom.
 // slot: the map's teaching and picture, which arrive on their own (see MapSlot);
 // writing: Claude is still working on them.
-function MapView({ map, slot, writing, active, sideW, onSideW }: { map: MapData; slot: MapSlot; writing: boolean; active: boolean; sideW: number; onSideW: (w: number) => void }) {
+// check: "Check yourself", shown at the end of the General solution.
+function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: MapData; slot: MapSlot; writing: boolean; active: boolean; sideW: number; onSideW: (w: number) => void; check: React.ReactNode }) {
   const rules = useRulePick();
   const [open, setOpen] = useState(false);
   const [grow, setGrow] = useState(0); // 0 → 1 while the bubble splits open
@@ -306,6 +308,7 @@ function MapView({ map, slot, writing, active, sideW, onSideW }: { map: MapData;
           )}
           {map.cases.length > 0 && <div className="smused"><span className="note">Special cases</span>{map.cases.map((c) => chip("c:" + c.id, c.label))}</div>}
           <div className="smused"><span className="note">{isWhole(map.parts) ? "Your exercise" : "Parts"}</span>{map.parts.map((p) => chip("p:" + p.id, p.label || WHOLE))}</div>
+          {check}
         </>
       );
     }
@@ -434,6 +437,16 @@ function MapView({ map, slot, writing, active, sideW, onSideW }: { map: MapData;
   );
 }
 
+// The exercise as its condition and its parts: from the map once it is ready (older
+// maps hold the parts inside the condition), before that from the Notion text.
+function exerciseOf(slot: MapSlot | undefined) {
+  const map = slot?.map || null;
+  return map && map.parts.some((p) => p.text)
+    ? { condition: map.exercise, parts: map.parts.map((p) => ({ label: p.label, text: p.text })) }
+    : splitExercise(map?.exercise || slot?.exercise || "");
+}
+const condText = (ex: ReturnType<typeof exerciseOf>) => [ex.condition, ...ex.parts.map((p) => `${p.label} ${p.text}`)].filter(Boolean).join("\n\n");
+
 // Maths Solve opens here: the exercise's condition on top, loaded first, and a Solve
 // Map per exercise under it, like Obsidian's graph view. With several exercises, tabs
 // switch between them; each fills in when Claude is done.
@@ -466,12 +479,8 @@ export default function SolveMap(props: {
   const boxRef = useRef<HTMLDivElement>(null);
   const cur = maps[at] || maps[0];
   const map = cur?.map || null;
-  // The exercise as its condition and its parts: from the map once it is ready (older
-  // maps hold the parts inside the condition), before that from the Notion text.
-  const ex = map && map.parts.some((p) => p.text)
-    ? { condition: map.exercise, parts: map.parts.map((p) => ({ label: p.label, text: p.text })) }
-    : splitExercise(map?.exercise || cur?.exercise || "");
-  const cond = [ex.condition, ...ex.parts.map((p) => `${p.label} ${p.text}`)].filter(Boolean).join("\n\n");
+  const ex = exerciseOf(cur);
+  const cond = condText(ex);
 
   useEffect(() => {
     boxRef.current?.querySelector<HTMLElement>(".wsclose")?.focus();
@@ -535,7 +544,12 @@ export default function SolveMap(props: {
           )}
           {!ex.condition && !ex.parts.length && <p className="note">{streaming ? "Reading the exercise from your photo…" : "No exercise text."}</p>}
         </section>
-        {maps.map((x, i) => (x.map ? <MapView key={i} map={x.map} slot={x} writing={streaming} active={i === at} sideW={sideW} onSideW={changeSide} /> : null))}
+        {maps.map((x, i) => (x.map ? (
+          <MapView
+            key={i} map={x.map} slot={x} writing={streaming} active={i === at} sideW={sideW} onSideW={changeSide}
+            check={<CheckYourself subject={props.tutor.subject} lang={props.tutor.lang} exercise={condText(exerciseOf(x))} solution={mapToMd(x.map, x.work)} ready={x.work !== undefined || !streaming} />}
+          />
+        ) : null))}
         {!map && (
           <div className="smwait">
             {cur?.err && maps.length > 1 ? <div className="msg bad" role="alert">{cur.err}</div>
