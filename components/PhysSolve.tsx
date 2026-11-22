@@ -5,6 +5,7 @@ import { findTex, hasGraph, hasScheme, physToMd, qtyTex, type PhysGraph, type Ph
 import { splitExercise } from "@/lib/solveMap";
 import Prose, { Maths } from "./Prose";
 import TutorChat from "./TutorChat";
+import CheckYourself from "./CheckYourself";
 
 const SIDE_KEY = "opti.physsolve.side";
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -341,7 +342,8 @@ function Reveal({ n, total, next, all, onN }: { n: number; total: number; next: 
 }
 
 // One exercise's physics solution: the four sections on the left, the diagram on the right.
-function SolView({ p, lt, active, sideW, onSideW }: { p: PhysSolution; lt: boolean; active: boolean; sideW: number; onSideW: (w: number) => void }) {
+// check: "Check yourself", shown once the whole solution is open.
+function SolView({ p, lt, active, sideW, onSideW, check }: { p: PhysSolution; lt: boolean; active: boolean; sideW: number; onSideW: (w: number) => void; check: React.ReactNode }) {
   const [sec, setSec] = useState<Section>("example");
   const [qn, setQn] = useState(0); // quantities shown
   const [sn, setSn] = useState(0); // solution steps shown
@@ -428,6 +430,7 @@ function SolView({ p, lt, active, sideW, onSideW }: { p: PhysSolution; lt: boole
         <p className="note">Try it in your notebook first. Then open the solution one step at a time.</p>
         <Sheet w={p.solution} lt={lt} shown={sn} />
         <Reveal n={sn} total={p.solution.steps.length} next={sn ? "Next step" : "Show the first step"} all="Show the whole solution" onN={setSn} />
+        {sn >= p.solution.steps.length && check}
       </>
     );
   }
@@ -480,6 +483,16 @@ function SolView({ p, lt, active, sideW, onSideW }: { p: PhysSolution; lt: boole
   );
 }
 
+// The exercise as its condition and its parts: from the solution once it is ready,
+// before that from the Notion text.
+function exerciseOf(slot: PhysSlot | undefined) {
+  const sol = slot?.sol || null;
+  return sol && sol.parts.some((p) => p.text)
+    ? { condition: sol.exercise, parts: sol.parts.map((p) => ({ label: p.label, text: p.text })) }
+    : splitExercise(sol?.exercise || slot?.exercise || "");
+}
+const condText = (ex: ReturnType<typeof exerciseOf>) => [ex.condition, ...ex.parts.map((p) => `${p.label} ${p.text}`)].filter(Boolean).join("\n\n");
+
 // Physics Solve opens here: the exercise on top, then the solution in the textbook's
 // format, a section at a time, with its diagram beside it. With several exercises,
 // tabs switch between them; each fills in when Claude is done.
@@ -513,10 +526,8 @@ export default function PhysSolve(props: {
   const boxRef = useRef<HTMLDivElement>(null);
   const cur = slots[at] || slots[0];
   const sol = cur?.sol || null;
-  const ex = sol && sol.parts.some((p) => p.text)
-    ? { condition: sol.exercise, parts: sol.parts.map((p) => ({ label: p.label, text: p.text })) }
-    : splitExercise(sol?.exercise || cur?.exercise || "");
-  const cond = [ex.condition, ...ex.parts.map((p) => `${p.label} ${p.text}`)].filter(Boolean).join("\n\n");
+  const ex = exerciseOf(cur);
+  const cond = condText(ex);
 
   useEffect(() => {
     boxRef.current?.querySelector<HTMLElement>(".wsclose")?.focus();
@@ -580,7 +591,12 @@ export default function PhysSolve(props: {
           )}
           {!ex.condition && !ex.parts.length && <p className="note">{streaming ? "Reading the exercise from your photo…" : "No exercise text."}</p>}
         </section>
-        {slots.map((x, i) => (x.sol ? <SolView key={i} p={x.sol} lt={props.lang === "lt"} active={i === at} sideW={sideW} onSideW={changeSide} /> : null))}
+        {slots.map((x, i) => (x.sol ? (
+          <SolView
+            key={i} p={x.sol} lt={props.lang === "lt"} active={i === at} sideW={sideW} onSideW={changeSide}
+            check={<CheckYourself subject={props.tutor.subject} lang={props.tutor.lang} exercise={condText(exerciseOf(x))} solution={physToMd(x.sol, props.lang === "lt")} ready />}
+          />
+        ) : null))}
         {!sol && (
           <div className="smwait">
             {cur?.err && slots.length > 1 ? <div className="msg bad" role="alert">{cur.err}</div>
