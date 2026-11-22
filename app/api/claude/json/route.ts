@@ -7,7 +7,6 @@ import { STEP_WORK_SCHEMA } from "@/lib/stepWork";
 import { MATH_DIAGRAM_SCHEMA } from "@/lib/mathDiagram";
 import { ESSAY_REPORT_SCHEMA, ESSAY_TASK_SCHEMA, PART_CHECK_SCHEMA } from "@/lib/engWriting";
 import { VBE_SCHEMAS } from "@/lib/vbeReading";
-import { SELF_TEST_SCHEMA } from "@/lib/selfTest";
 import { CHECK_Q_SCHEMA } from "@/lib/checkQuestions";
 
 // Vercel's free plan stops a request after 300 s (its maximum); long Claude answers need all of it.
@@ -105,38 +104,15 @@ const SCHEMAS = {
     required: ["title", "words"],
     additionalProperties: false,
   },
-  theory: {
-    type: "object",
-    properties: { title: { type: "string" }, md: { type: "string" } },
-    required: ["title", "md"],
-    additionalProperties: false,
-  },
   names: {
     type: "object",
     properties: { names: { type: "array", items: { type: "string" } } },
     required: ["names"],
     additionalProperties: false,
   },
-  topics: {
-    type: "object",
-    properties: {
-      topics: {
-        type: "array",
-        items: {
-          type: "object",
-          properties: { name: { type: "string" }, items: { type: "array", items: { type: "integer" } } },
-          required: ["name", "items"],
-          additionalProperties: false,
-        },
-      },
-    },
-    required: ["topics"],
-    additionalProperties: false,
-  },
   essaycheck: PART_CHECK_SCHEMA,
   essaytask: ESSAY_TASK_SCHEMA,
   essayreport: ESSAY_REPORT_SCHEMA,
-  selftest: SELF_TEST_SCHEMA,
   timetable: {
     type: "object",
     properties: {
@@ -176,8 +152,7 @@ const SCHEMAS = {
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
 type ImageType = (typeof IMAGE_TYPES)[number];
 
-// One JSON answer: flashcards, an English word list, an essay paragraph checked, homework grouped into topics, a theory
-// note from material or names for notes from a prompt, or a timetable from a photo.
+// One JSON answer: flashcards, an English word list, an essay paragraph checked, or names for notes from a prompt, or a timetable from a photo.
 export async function POST(req: Request) {
   if (!hasClaudeKey()) return Response.json({ code: "no_key" }, { status: 503 });
   const b = (await req.json().catch(() => ({}))) as { kind?: string; section?: string; prompt?: string; image?: string; mediaType?: string; images?: unknown; pagePhotos?: unknown; effort?: string };
@@ -196,7 +171,7 @@ export async function POST(req: Request) {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     const sec = (b.section && Object.hasOwn(PHYS_SECTIONS, b.section) ? b.section : "work") as PhysSection;
     schema = b.kind === "solvemap" ? SOLVE_MAP_SCHEMA : b.kind === "stepwork" ? STEP_WORK_SCHEMA : b.kind === "mathdiagram" ? MATH_DIAGRAM_SCHEMA : b.kind === "physsplit" ? PHYS_SPLIT_SCHEMA : physSchema(sec);
-  } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "words" || b.kind === "vocab" || b.kind === "topics" || b.kind === "theory" || b.kind === "names" || b.kind === "essaycheck" || b.kind === "essaytask" || b.kind === "essayreport" || b.kind === "selftest") && typeof b.prompt === "string") {
+  } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "words" || b.kind === "vocab" || b.kind === "names" || b.kind === "essaycheck" || b.kind === "essaytask" || b.kind === "essayreport") && typeof b.prompt === "string") {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     schema = SCHEMAS[b.kind];
   } else if (b.kind === "vbe" && typeof b.prompt === "string" && b.section && Object.hasOwn(VBE_SCHEMAS, b.section)) {
@@ -218,7 +193,7 @@ export async function POST(req: Request) {
     const msg = await claude().beta.messages.stream(
       {
         model: MODEL,
-        max_tokens: solve || b.kind === "selftest" ? 64000 : 16000,
+        max_tokens: solve ? 64000 : 16000,
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
         output_config: { effort, format: { type: "json_schema", schema } },

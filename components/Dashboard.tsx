@@ -6,7 +6,7 @@ import { dayKey, dur, shortDate, weekStart } from "@/lib/time";
 import type { NoteKind, NoteRow, Session, TaskRow, TestRow } from "@/lib/types";
 import Prose from "./Prose";
 
-export type DashTab = "subjects" | "tests" | "cards" | "stats" | "timetable";
+export type DashTab = "subjects" | "cards" | "stats" | "timetable";
 
 // Ideas for a first Explore topic, so the empty page isn't a dead end.
 const IDEAS = ["Spanish", "Investing basics", "Python", "Chess openings", "Psychology", "Guitar theory"];
@@ -42,7 +42,6 @@ export default function Dashboard(props: {
   onNew: (name?: string) => void;
   onShowLast: () => void;
   tests: TestRow[]; // this mode's
-  onOpenTest: (id: string) => void;
 }) {
   const { mode, subjects, tasks, sessions, notes } = props;
   const explore = mode === "explore";
@@ -81,7 +80,7 @@ export default function Dashboard(props: {
       {(!explore || subjects.length > 0) && (
         <div className={"dashkpis" + (explore ? " two" : "")}>
           {!explore && (
-            <button type="button" className="card dkpi" onClick={() => props.onTab("tests")}>
+            <button type="button" className="card dkpi" onClick={() => props.onTab("timetable")}>
               <h2>Upcoming tests</h2><b className="v">{upcoming.length}</b><small className="note d">{upcoming[0] ? `Next: ${upcoming[0].subject} · ${upcoming[0].name}` : "None planned"}</small>
             </button>
           )}

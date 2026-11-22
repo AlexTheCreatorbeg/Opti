@@ -19,13 +19,12 @@ export interface AddInput {
   text: string;
   kind: MaterialKind;
   note: string; // what to focus on, e.g. "only 24"
-  act: "solve" | "conspect" | "cards" | "theory"; // theory: saved to Notion as a theory note, for tests
+  act: "solve" | "conspect" | "cards";
   subject: SubjectCode | null; // null: Claude works out the subject
 }
 
 // The side button's sheet: drop, paste or choose photos (or paste text) of any
-// homework (Solve, Conspect or Flashcards it) or study material (Conspect it, or Add to theory:
-// its theory is saved to Notion, ready to pick for a test).
+// homework (Solve, Conspect or Flashcards it) or study material (Conspect it).
 export default function AddHomework({ subjects, shot = [], onSubmit, onClose }: { subjects: Subject[]; shot?: File[]; onSubmit: (input: AddInput) => void; onClose: () => void }) {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [text, setText] = useState("");
@@ -108,7 +107,7 @@ export default function AddHomework({ subjects, shot = [], onSubmit, onClose }: 
           <h1 id="addTitle">Add material</h1>
           <button type="button" className="x" aria-label="Close" onClick={onClose}>×</button>
         </div>
-        <p className="note">{kind === "material" ? "Attach study material: a study book page, your class notes or any text. Claude writes a conspect of it, or saves its theory to Notion, named by its topic, so you can pick it for a test." : "Give Opti your homework. Claude solves it, writes a conspect or makes flashcards."}</p>
+        <p className="note">{kind === "material" ? "Attach study material: a study book page, your class notes or any text. Claude writes a conspect of it." : "Give Opti your homework. Claude solves it, writes a conspect or makes flashcards."}</p>
 
         <div className="seg" role="group" aria-label="What is it?" style={{ alignSelf: "flex-start" }}>
           {KINDS.map(([k, label]) => (
@@ -167,8 +166,7 @@ export default function AddHomework({ subjects, shot = [], onSubmit, onClose }: 
           {reading > 0 && <span className="note">Opening photos…</span>}
           {kind === "material" ? (
             <>
-              <button type="button" className="btn ghost" disabled={!ready} onClick={() => go("conspect")}>Conspect</button>
-              <button type="button" className="btn" disabled={!ready} onClick={() => go("theory")}>Add to theory</button>
+              <button type="button" className="btn" disabled={!ready} onClick={() => go("conspect")}>Conspect</button>
             </>
           ) : (
             <>

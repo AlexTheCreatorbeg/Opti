@@ -11,13 +11,13 @@ import { EVENT_KINDS, type EventKind, type EventRow, type TestRow } from "@/lib/
 import { useArmed } from "./useArmed";
 
 // The Calendar tab: every day's lessons from the timetable, with the tests and school
-// events marked on it. A test added here is a normal row of the Tests database, so the Revise
-// tab can get the student ready for it; events go to the Events database.
+// events marked on it. A test added here is a row of the Tests database in Notion; events go to
+// the Events database.
 
 type Kind = "Test" | EventKind;
 const KINDS: Kind[] = ["Test", ...EVENT_KINDS];
 const KIND_HINT: Record<Kind, string> = {
-  Test: "Shows on the Revise tab too, where you pick its topics and get ready for it.",
+  Test: "A test day, marked on the calendar and the dashboard.",
   Event: "Anything on at school: a concert, a meeting, a sports day.",
   Trip: "A school trip or excursion.",
   Deadline: "Something to hand in: a project, an essay, a form.",
@@ -34,7 +34,6 @@ interface Props {
   notionOk: boolean;
   onTests: (f: (cur: TestRow[]) => TestRow[]) => void;
   onEvents: (f: (cur: EventRow[]) => EventRow[]) => void;
-  onOpenTest: (id: string) => void;
   onTimetable: () => void; // shows the weekly timetable, where it can be changed
   start?: string | null; // the day to open on (YYYY-MM-DD); today when unset
 }
@@ -220,9 +219,8 @@ function DayPanel(p: Props & { k: string; tests: TestRow[]; events: EventRow[]; 
               <span className="swatch" style={{ background: findSubject(p.subjects, t.subject)?.color }} />
               <span className="txt">
                 <b>Test · {t.subject} · {t.name}</b>
-                <small>{t.status === "Done" ? "Done" + (t.grade ? ` · grade ${t.grade}` : "") : t.topics.length ? `${t.topics.length} ${t.topics.length === 1 ? "topic" : "topics"}` : t.taskIds.length ? `${t.taskIds.length} ${t.taskIds.length === 1 ? "task" : "tasks"}` : "No topics yet: open it to pick them"}</small>
+                <small>{t.status === "Done" ? "Done" + (t.grade ? ` · grade ${t.grade}` : "") : whenText(daysUntil(t))}</small>
               </span>
-              <button className="btn ghost sm" type="button" onClick={() => p.onOpenTest(t.id)}>Open</button>
             </li>
           ))}
         </ul>
