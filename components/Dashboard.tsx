@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { eventsOn, fromKey, testsOn } from "@/lib/calendar";
 import { ACT_NAME, featureInfo, type Act, type Mode, type Subject, type SubjectCode } from "@/lib/subjects";
-import { DAY, dayKey, dur, shortDate, weekStart } from "@/lib/time";
-import type { EventRow, NoteKind, NoteRow, Session, TaskRow, TestRow } from "@/lib/types";
+import { dayKey, dur, shortDate, weekStart } from "@/lib/time";
+import type { NoteKind, NoteRow, Session, TaskRow, TestRow } from "@/lib/types";
 import Prose from "./Prose";
 
 export type DashTab = "subjects" | "tests" | "cards" | "stats" | "timetable" | "notes";
@@ -16,12 +15,12 @@ const IDEAS = ["Spanish", "Investing basics", "Python", "Chess openings", "Psych
 const THEORY: NoteKind[] = ["theory", "formulas", "conspect", "review"];
 
 const greeting = (h: number) => (h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening");
-const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
 // A note's name without the textbook page and exercise it came from: "59 psl., 11 · Vieta's formulas" -> "Vieta's formulas".
 const theoryName = (title: string) => title.split(" · ").filter((p) => !/\b(psl|p)\.|^\d+(\s*,\s*\d+)*$/i.test(p.trim())).join(" · ").trim();
 
-// The dashboard: a short look at every tab for the current mode, each part linking on to its tab.
+// The dashboard. School: Add homework on top, then the numbers and the subjects, nothing else.
+// Explore: the greeting, the learn box, the numbers, topics and recent theory.
 // Everything here is read from data Opti already has.
 export default function Dashboard(props: {
   mode: Mode;
@@ -35,14 +34,14 @@ export default function Dashboard(props: {
   busy: boolean;
   newCards: number; // flashcards not studied yet
   onTab: (t: DashTab) => void;
-  onCalendar: (day: string) => void; // the Calendar, open on that day
+  onAddHomework: () => void; // the Add homework sheet (on a phone, the camera first)
+  adding: boolean; // a photo is being read
   onOpen: (code: SubjectCode) => void;
   onLearn: (code: SubjectCode, ask: string, act: Act) => void;
   onAsk: (code: SubjectCode, ask: string) => void; // opens a topic with the request filled in
   onNew: (name?: string) => void;
   onShowLast: () => void;
   tests: TestRow[]; // this mode's
-  events: EventRow[];
   onOpenTest: (id: string) => void;
 }) {
   const { mode, subjects, tasks, sessions, notes } = props;
@@ -52,25 +51,33 @@ export default function Dashboard(props: {
   const byCode = (c: string) => subjects.find((s) => s.code === c);
   const lastHere = props.last && byCode(props.last.subject) ? props.last : null;
 
-  const open = (tasks || []).filter((t) => t.status !== "Done");
   const week = sessions.filter((x) => x.start >= weekStart(now)).reduce((t, x) => t + x.ms, 0);
   const upcoming = props.tests.filter((t) => t.status !== "Done" && t.date && t.date >= dayKey(now));
-  const soonTests = upcoming.filter((t) => t.date! <= dayKey(now + 6 * DAY));
 
-  const sub = explore
-    ? subjects.length ? "What do you want to learn today?" : "Learn anything you're curious about, at your own pace."
-    : !props.notionOk ? "Notion isn't connected, so homework can't load." : !tasks ? "Checking your homework…"
-    : [open.length ? `${plural(open.length, "task")} to do` : "No homework left", soonTests.length ? `${plural(soonTests.length, "test")} this week` : ""].filter(Boolean).join(" · ") + ".";
+  const sub = subjects.length ? "What do you want to learn today?" : "Learn anything you're curious about, at your own pace.";
 
   return (
     <section id="paneHome" role="tabpanel" aria-labelledby="tabHome" className="dash">
-      <div className="hello">
-        <p className="eyebrow">{date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</p>
-        <h1>{greeting(date.getHours())}</h1>
-        <p className="note">{sub}</p>
-      </div>
-
-      {!explore && <WeekStrip now={now} subjects={subjects} tests={props.tests} events={props.events} onDay={props.onCalendar} onOpenTest={props.onOpenTest} />}
+      {explore ? (
+        <div className="hello">
+          <p className="eyebrow">{date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</p>
+          <h1>{greeting(date.getHours())}</h1>
+          <p className="note">{sub}</p>
+        </div>
+      ) : (
+        <button type="button" className="card dashadd" disabled={props.adding} onClick={props.onAddHomework}>
+          <span className="ring" aria-hidden="true">
+            {props.adding ? <span className="spin" /> : (
+              <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
+            )}
+          </span>
+          <span className="txt">
+            <b>{props.adding ? "Reading…" : "Add homework"}</b>
+            <small>A photo, a study book page or text. Solve it, make a conspect or flashcards.</small>
+          </span>
+          <span className="go" aria-hidden="true">+</span>
+        </button>
+      )}
 
       {(!explore || subjects.length > 0) && (
         <div className={"dashkpis" + (explore ? " two" : "")}>
@@ -111,42 +118,8 @@ export default function Dashboard(props: {
 
       {(!explore || subjects.length > 0) && <SubjectTiles explore={explore} subjects={subjects} tasks={tasks} sessions={sessions} now={now} notionOk={props.notionOk} onOpen={props.onOpen} onNew={props.onNew} onAll={() => props.onTab("subjects")} />}
 
-      {(!explore || subjects.length > 0) && <RecentTheory notes={notes} byCode={byCode} kinds={props.noteKinds} onNotebook={() => props.onTab("notes")} />}
+      {explore && subjects.length > 0 && <RecentTheory notes={notes} byCode={byCode} kinds={props.noteKinds} onNotebook={() => props.onTab("notes")} />}
     </section>
-  );
-}
-
-// This week at a glance, from today: every day with its tests and events. A day opens the Calendar there.
-function WeekStrip({ now, subjects, tests, events, onDay, onOpenTest }: { now: number; subjects: Subject[]; tests: TestRow[]; events: EventRow[]; onDay: (day: string) => void; onOpenTest: (id: string) => void }) {
-  const noon = new Date(now).setHours(12, 0, 0, 0);
-  const days = Array.from({ length: 7 }, (_, i) => dayKey(noon + i * DAY)); // noon steps survive a clock change
-  const color = (c: string) => subjects.find((s) => s.code === c)?.color;
-  return (
-    <div className="card">
-      <div className="outhead"><h2>This week</h2><button className="linkbtn" type="button" onClick={() => onDay(days[0])}>Calendar</button></div>
-      <div className="wkstrip">
-        {days.map((k, i) => {
-          const ts = testsOn(tests, k).filter((t) => t.status !== "Done");
-          const es = eventsOn(events, k);
-          const d = fromKey(k);
-          return (
-            <div key={k} className={"wkday" + (i === 0 ? " today" : "") + (es.some((e) => e.kind === "Day off") ? " off" : "")}>
-              <button type="button" className="wkhead" aria-label={`Open ${d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })} in the Calendar`} onClick={() => onDay(k)}>
-                <small>{i === 0 ? "Today" : d.toLocaleDateString(undefined, { weekday: "short" })}</small>
-                <b>{d.getDate()}</b>
-              </button>
-              {ts.map((t) => (
-                <button key={t.id} type="button" className="wktest" style={{ "--subj": color(t.subject) } as React.CSSProperties} title={`${t.subject} · ${t.name}`} onClick={() => onOpenTest(t.id)}>
-                  <b>{t.subject}</b> {t.name}
-                </button>
-              ))}
-              {es.map((e) => <span key={e.id} className="wkev" title={`${e.kind}: ${e.name}`}>{e.name}</span>)}
-            </div>
-          );
-        })}
-      </div>
-      {!days.some((k) => testsOn(tests, k).some((t) => t.status !== "Done")) && <p className="note">No tests in the next seven days.</p>}
-    </div>
   );
 }
 
