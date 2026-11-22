@@ -19,6 +19,7 @@ import { daysUntil as daysUntilOf, isUpcoming, whenText } from "@/lib/tests";
 import { cleanTitle, nameNotes } from "@/lib/notebook";
 import { THEORY_KINDS, elapsed, type Active, type Card, type Note, type NoteRow, type Offer, type Photo, type SavedResult, type Session, type TaskRow, type TaskStatus, type TestRow, type EventRow, type FoundExercise, type VocabWord } from "@/lib/types";
 import AddHomework, { type AddInput } from "./AddHomework";
+import BottomBar from "./BottomBar";
 import { SaveToDeck } from "./CardSheets";
 import Dashboard from "./Dashboard";
 import DevLog from "./DevLog";
@@ -163,6 +164,22 @@ const fromSaved = (r: SavedResult): Result => ({
 });
 const hasContent = (r: SavedResult) => !!(r.text || r.cards?.length || r.words?.length);
 
+// The toolbar's Tasks list: the Solves made lately, newest first, kept on this device.
+const HISTORY_MAX = 12;
+const sameSolve = (a: SavedResult, b: SavedResult) => a.subject === b.subject && a.task === b.task && a.title === b.title;
+function loadHistory(saved: SavedResult | null): SavedResult[] {
+  const h = lsGet<SavedResult[]>(KEYS.history, []);
+  const list = Array.isArray(h) ? h.filter((r) => r && r.subject && r.act === "solve" && hasContent(r)) : [];
+  // The last Solve from before the list existed starts it off.
+  if (saved && saved.act === "solve" && hasContent(saved) && !list.some((r) => sameSolve(r, saved))) list.unshift(saved);
+  return list.sort((a, b) => b.at - a.at).slice(0, HISTORY_MAX);
+}
+// Saves the list, dropping the oldest Solves while the browser's storage is full.
+function storeHistory(list: SavedResult[]) {
+  const l = list.slice();
+  while (!lsSet(KEYS.history, l) && l.length > 1) l.pop();
+}
+
 
 interface Scan { from: "panel" | "side"; subject: SubjectCode | null; busy: boolean; text: string; bad: boolean }
 
@@ -257,6 +274,7 @@ export default function Opti() {
 
   const activeRef = useRef<Active | null>(init.active);
   const savedRef = useRef<SavedResult | null>(init.saved);
+  const [history, setHistory] = useState<SavedResult[]>(() => loadHistory(init.saved));
   const lastSolve = useRef<{ subject: SubjectCode; task: string; taskId: string | null; text: string } | null>(init.lastSolve);
   const ctlRef = useRef<AbortController | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -417,6 +435,13 @@ export default function Opti() {
     const doc: SavedResult = { ...r, map: r.map || null, phys: r.phys || null, text: r.text ? r.text.slice(0, 120000) : null, cards: r.cards ? r.cards.slice(0, 60) : null, words: r.words ? r.words.slice(0, 60) : null, at: Date.now() };
     savedRef.current = doc;
     lsSet(KEYS.result, doc);
+    if (doc.act === "solve" && hasContent(doc)) {
+      setHistory((h) => {
+        const next = [doc, ...h.filter((x) => !sameSolve(x, doc))].slice(0, HISTORY_MAX);
+        storeHistory(next);
+        return next;
+      });
+    }
   }
 
   // ---------- start-up ----------
@@ -1136,6 +1161,14 @@ export default function Opti() {
     setNewName(name);
     setEditing("new");
   }
+  // Opens a Solve from the toolbar's Tasks list again, in its own mode.
+  function openSolve(r: SavedResult) {
+    if (busy) return;
+    const s = byCode(r.subject);
+    if (s && subjectMode(s) !== mode) setModeState(subjectMode(s));
+    setTab("subjects");
+    if (restoreResult(r, true) && r.act === "solve") setWsOpen(true);
+  }
   function showLast() {
     setTab("subjects");
     if (res && (res.text || res.cards.length || res.words.length)) {
@@ -1161,6 +1194,8 @@ export default function Opti() {
     savedRef.current = null;
     lastSolve.current = null;
     lsSet(KEYS.result, null);
+    setHistory([]);
+    lsSet(KEYS.history, null);
     setRes(null);
     setWsOpen(false);
     unpin();
@@ -1793,6 +1828,17 @@ export default function Opti() {
           onClearDevice={clearDevice}
         />
       )}
+      <BottomBar
+        hidden={wsOpen || !!engOpen || !!adding || !!editing || toDeck || !!found}
+        page={TABS.find(([k]) => k === tab)?.[2] || ""}
+        subjects={subjects}
+        history={history.filter((r) => byCode(r.subject))}
+        busy={busy}
+        adding={!!scan?.busy && scan.from === "side"}
+        claudeOk={!svc || svc.claude}
+        onAdd={() => openAdd()}
+        onOpen={openSolve}
+      />
     </div>
   );
 }

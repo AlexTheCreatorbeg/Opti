@@ -1587,6 +1587,73 @@ body{background:var(--canvas)}
 .ckasks .fchip{min-height:34px;font-size:13px;text-align:left;height:auto;padding:6px 12px}
 .ckform{display:flex;gap:8px}
 .ckform .field{flex:1;min-width:0}
+
+/* ---------- Bottom toolbar: AI assistant, Add homework, Tasks (fixed on every page) ---------- */
+.obar{position:fixed;left:calc(84px + 16px);right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:25;display:flex;flex-direction:column;align-items:center;gap:10px;pointer-events:none}
+.obar>*{pointer-events:auto}
+.obrow{display:flex;align-items:center;gap:6px;padding:6px;border:1px solid var(--edge);border-radius:14px;background:var(--panel);box-shadow:0 1px 2px rgba(16,24,40,.06),0 10px 30px rgba(16,24,40,.12)}
+.obai{position:relative;display:flex;align-items:center;gap:10px;min-width:300px;height:44px;padding:0 16px 0 12px;border:1px solid var(--edge);border-radius:10px;background:var(--panel2);color:var(--muted);font:500 14px var(--body);cursor:text;text-align:left}
+.obai .lab{color:var(--fg);font-weight:650}
+.obai .hint{flex:1}
+.obai:hover{border-color:var(--deep-line);background:var(--deep)}
+.obspark{display:grid;place-items:center;width:28px;height:28px;flex:none;border-radius:8px;background:var(--fill);color:var(--accent-ink)}
+.obdot{position:absolute;top:8px;right:8px;width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.obbtn{position:relative;display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 16px 0 13px;border:1px solid var(--edge);border-radius:10px;background:var(--panel);color:var(--fg);font:600 14px var(--body);white-space:nowrap;cursor:pointer;transition:background .12s,border-color .12s}
+.obbtn:hover{background:var(--panel2);border-color:var(--edge-strong)}
+.obbtn[aria-expanded="true"]{background:var(--sel);border-color:var(--deep-line);color:var(--accent)}
+.obbtn.add{border:0;background:var(--fill);color:var(--accent-ink);box-shadow:0 1px 2px rgba(16,24,40,.1),0 4px 12px rgba(21,112,214,.2)}
+.obbtn.add:hover{filter:brightness(.96)}
+.obbtn.add .spin{border-color:rgba(255,255,255,.35);border-top-color:#fff}
+.obbtn:disabled{cursor:progress}
+.obcount{display:grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--sel);color:var(--accent);font:700 12px var(--body)}
+.obai:focus-visible,.obbtn:focus-visible,.obtask:focus-visible,.obsend:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* the assistant open: a prompt box like a chat app's */
+.obprompt{width:min(760px,100%);flex-direction:column;align-items:stretch;gap:0;padding:8px;border-radius:16px;border-color:var(--deep-line)}
+.obasks{display:flex;flex-wrap:wrap;gap:6px;padding:4px 4px 10px}
+.obasks .fchip{min-height:32px;padding:0 12px;font-size:13px}
+.obfield{display:flex;align-items:flex-end;gap:8px}
+.obfield .obspark{margin-bottom:8px;margin-left:4px}
+.obfield textarea{flex:1;min-width:0;min-height:44px;max-height:200px;padding:11px 4px;border:0;outline:0;resize:none;background:transparent;color:var(--fg);font:16px/1.45 var(--body);field-sizing:content}
+.obfield textarea::placeholder{color:var(--muted)}
+.obx{width:36px;height:36px;margin-bottom:4px;border-color:transparent;font-size:20px}
+.obsend{display:grid;place-items:center;width:36px;height:36px;margin-bottom:4px;flex:none;border:0;border-radius:10px;background:var(--fill);color:var(--accent-ink);cursor:pointer}
+.obsend:disabled{background:var(--line);color:var(--muted);cursor:default}
+.obsend.stop{background:var(--fg)}
+.obsend.stop i{width:11px;height:11px;border-radius:2px;background:#fff}
+/* the chat and the Tasks list open above the bar */
+.obpanel{width:min(760px,100%);max-height:min(58vh,560px);display:flex;flex-direction:column;border:1px solid var(--edge);border-radius:14px;background:var(--panel);box-shadow:0 1px 2px rgba(16,24,40,.06),0 16px 44px rgba(16,24,40,.14);overflow:hidden}
+.obtasks{width:min(520px,100%)}
+.obhead{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:46px;padding:6px 10px 6px 16px;border-bottom:1px solid var(--line);background:var(--deep)}
+.obhead b{font:700 14px var(--body)}
+.obhead .note{font-size:12px}
+.oblist{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:10px;margin:0;padding:14px;list-style:none}
+.obtasks .oblist{gap:6px;padding:8px}
+.obtask{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--fg);text-align:left;cursor:pointer;transition:background .12s,border-color .12s}
+.obtask:hover:not(:disabled){background:var(--sel);border-color:var(--deep-line)}
+.obtask:disabled{opacity:.55;cursor:default}
+.obtask .sw{width:4px;height:34px;flex:none;border-radius:3px}
+.obtask .txt{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
+.obtask b{font:600 15px var(--body);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.obtask small{font-size:12.5px;color:var(--muted)}
+.obtask .go{color:var(--muted)}
+.obempty{margin:0;padding:14px 16px;font-size:14px;color:var(--muted)}
+@media (prefers-reduced-motion:reduce){.obbtn,.obtask{transition:none}}
+@media print{.obar{display:none!important}}
+@media (max-width:760px){
+  /* phone: the bar floats just above the tab bar */
+  body:has(.obar:not([hidden])){padding-bottom:calc(72px + 64px + env(safe-area-inset-bottom,0px))}
+  .obar{left:10px;right:10px;bottom:calc(80px + env(safe-area-inset-bottom,0px));gap:8px}
+  [data-mode="explore"] .obar{bottom:calc(92px + env(safe-area-inset-bottom,0px))}
+  .obrow{width:100%;padding:5px;gap:5px}
+  .obai{flex:1;min-width:0;padding:0 10px 0 8px;gap:8px}
+  .obai .hint{display:none}
+  .obbtn{padding:0 11px 0 9px;gap:6px;font-size:13.5px}
+  .obpanel{max-height:min(56vh,520px)}
+  .obprompt{padding:6px}
+  .obasks{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .obasks .fchip{flex:none}
+}
+@media (max-width:400px){.obbtn.add .lab{display:none}.obbtn.add{padding:0 12px}}
 .tutorok{display:flex;flex-wrap:wrap;gap:8px;align-self:flex-start}
 .tutorok .okbtn{background:var(--ok);border-color:var(--ok);color:#fff}
 .tutormsg.me.done{background:var(--ok-bg);border-color:var(--ok);color:var(--ok);font-weight:600}
