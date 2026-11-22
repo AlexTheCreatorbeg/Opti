@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { claudeErr } from "@/lib/client";
 import { checkPrompt, cleanCheck, type CheckSet } from "@/lib/checkQuestions";
 import Prose, { Maths } from "./Prose";
-import { askTutor } from "./TutorChat";
+import { askTutor, UNDERSTOOD_EVENT } from "./TutorChat";
 
 // "Check yourself", right after a Solve's solution: 3 quick questions about the exercise
 // (tap an option, see if it's right and why), then "What didn't you get?": questions the
@@ -32,8 +32,8 @@ async function load(key: string, prompt: string): Promise<Got> {
 }
 
 const WORDS = {
-  lt: { title: "Pasitikrink", sub: "3 greiti klausimai: ar supratai, kaip tai išspręsta?", right: "Teisingai!", wrong: "Ne visai.", explain: "Paaiškink man šį klausimą", score: (n: number, t: number) => `${n} iš ${t} teisingai`, more: "Kiti klausimai", ask: "Ko nesupratai?", askSub: "Paspausk klausimą arba parašyk savo – atsakys tutorius.", ph: "Parašyk, kas neaišku…", send: "Klausti", writing: "Rašomi klausimai…", retry: "Bandyti dar kartą" },
-  en: { title: "Check yourself", sub: "3 quick questions: did the solution make sense?", right: "Right!", wrong: "Not quite.", explain: "Explain this question to me", score: (n: number, t: number) => `${n} of ${t} right`, more: "New questions", ask: "What didn't you get?", askSub: "Tap a question or type your own – the tutor answers.", ph: "Type what isn't clear…", send: "Ask", writing: "Writing questions…", retry: "Try again" },
+  lt: { title: "Pasitikrink", sub: "3 greiti klausimai: ar supratai, kaip tai išspręsta?", right: "Teisingai!", wrong: "Ne visai.", explain: "Paaiškink man šį klausimą", clear: "Supratau", score: (n: number, t: number) => `${n} iš ${t} teisingai`, more: "Kiti klausimai", ask: "Ko nesupratai?", askSub: "Paspausk klausimą arba parašyk savo – atsakys tutorius.", ph: "Parašyk, kas neaišku…", send: "Klausti", writing: "Rašomi klausimai…", retry: "Bandyti dar kartą" },
+  en: { title: "Check yourself", sub: "3 quick questions: did the solution make sense?", right: "Right!", wrong: "Not quite.", explain: "Explain this question to me", clear: "Understood", score: (n: number, t: number) => `${n} of ${t} right`, more: "New questions", ask: "What didn't you get?", askSub: "Tap a question or type your own – the tutor answers.", ph: "Type what isn't clear…", send: "Ask", writing: "Writing questions…", retry: "Try again" },
 };
 
 const LETTERS = ["A", "B", "C", "D"];
@@ -51,6 +51,14 @@ export default function CheckYourself({ subject, lang, exercise, solution, ready
   const [res, setRes] = useState<{ key: string; got: Got } | null>(null);
   const [picks, setPicks] = useState<{ key: string; at: Record<number, number> }>({ key, at: {} });
   const [draft, setDraft] = useState("");
+  // What the student told the tutor they now understand ("q:1", or an ask's text).
+  const [clear, setClear] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    const on = (e: Event) => { const t = (e as CustomEvent).detail; if (typeof t === "string") setClear((s) => new Set(s).add(key + "\u0000" + t)); };
+    window.addEventListener(UNDERSTOOD_EVENT, on);
+    return () => window.removeEventListener(UNDERSTOOD_EVENT, on);
+  }, [key]);
+  const isClear = (t: string) => clear.has(key + "\u0000" + t);
   const got = kept.get(key) || (res?.key === key ? res.got : null);
   const picked = picks.key === key ? picks.at : {};
   const setPicked = (i: number, k: number) => setPicks({ key, at: { ...picked, [i]: k } });
@@ -74,7 +82,7 @@ export default function CheckYourself({ subject, lang, exercise, solution, ready
   function ask(e: React.FormEvent) {
     e.preventDefault();
     if (!draft.trim()) return;
-    askTutor(draft.trim());
+    askTutor(draft.trim(), "own:" + draft.trim());
     setDraft("");
   }
 
@@ -115,13 +123,14 @@ export default function CheckYourself({ subject, lang, exercise, solution, ready
                   <div className={"ckwhy " + (ok ? "ok" : "bad")} role="status">
                     <b>{ok ? w.right : w.wrong}</b>
                     {q.why && <Prose text={q.why} />}
-                    {!ok && (
+                    {!ok && isClear("q:" + i) && <span className="ckclear">✓ {w.clear}</span>}
+                    {!ok && !isClear("q:" + i) && (
                       <button
                         type="button"
                         className="linkbtn"
                         onClick={() => askTutor(lang === "lt"
                           ? `Nesupratau klausimo: „${q.q}“. Pasirinkau „${q.options[at]}“, bet teisinga „${q.options[q.right]}“. Paaiškink, kodėl.`
-                          : `I didn't get this question: "${q.q}". I picked "${q.options[at]}", but the right one is "${q.options[q.right]}". Explain why.`)}
+                          : `I didn't get this question: "${q.q}". I picked "${q.options[at]}", but the right one is "${q.options[q.right]}". Explain why.`, "q:" + i)}
                       >{w.explain}</button>
                     )}
                   </div>
@@ -142,7 +151,11 @@ export default function CheckYourself({ subject, lang, exercise, solution, ready
         <span className="note">{w.askSub}</span>
         {set && set.asks.length > 0 && (
           <div className="ckasks">
-            {set.asks.map((a) => <button key={a} type="button" className="fchip" onClick={() => askTutor(a)}><Maths text={a} /></button>)}
+            {set.asks.map((a) => (
+              <button key={a} type="button" className={"fchip" + (isClear(a) ? " clear" : "")} onClick={() => askTutor(a, a)}>
+                {isClear(a) && <span aria-label={w.clear}>✓</span>}<Maths text={a} />
+              </button>
+            ))}
           </div>
         )}
         <form className="ckform" onSubmit={ask}>

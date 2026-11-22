@@ -8,7 +8,8 @@ import Prose from "./Prose";
 // helps with the exercise on the screen. The tutor only sees that exercise and its
 // solution, and only answers in words: it can't change or read anything in Opti.
 
-interface Msg { role: "user" | "assistant"; text: string; err?: string }
+// local: shown in the chat only, never sent to Claude (the "I understood" note).
+interface Msg { role: "user" | "assistant"; text: string; err?: string; local?: boolean }
 
 const CHAT_ICON = <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z" /><path d="M8.5 10.5h7M8.5 13.5h4.5" /></svg>;
 
@@ -17,12 +18,19 @@ const ASKS = {
   en: ["Explain the exercise simply", "Give me a hint", "Explain the first step", "Show me the full solution"],
 };
 
+const DONE = {
+  lt: { ok: "Aišku, supratau", more: "Vis dar neaišku", moreAsk: "Vis dar neaišku. Paaiškink dar paprasčiau, su kitu lengvu pavyzdžiu.", note: "✓ Aišku, supratau" },
+  en: { ok: "Got it, I understand", more: "Still not clear", moreAsk: "Still not clear. Explain it even more simply, with another easy example.", note: "✓ Got it, I understand" },
+};
+
 // Opens the tutor chat on the screen and asks it this question (the "Check yourself"
 // questions after a Solve use it). With an answer still being written, the question
-// waits in the box instead.
+// waits in the box instead. topic names what was asked about: when the student taps
+// "I understood", UNDERSTOOD_EVENT tells the screen that topic is done.
 const ASK_EVENT = "opti:ask-tutor";
-export function askTutor(text: string) {
-  window.dispatchEvent(new CustomEvent(ASK_EVENT, { detail: text }));
+export const UNDERSTOOD_EVENT = "opti:tutor-understood";
+export function askTutor(text: string, topic = "") {
+  window.dispatchEvent(new CustomEvent(ASK_EVENT, { detail: { text, topic } }));
 }
 
 export default function TutorChat({ subject, lang, chatKey, exercise, solution, ready, asks }: {
@@ -38,6 +46,7 @@ export default function TutorChat({ subject, lang, chatKey, exercise, solution, 
   const [chats, setChats] = useState<Record<string, Msg[]>>({});
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [topics, setTopics] = useState<Record<string, string>>({}); // per chat: what Check yourself asked about
   const ctlRef = useRef<AbortController | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -45,16 +54,20 @@ export default function TutorChat({ subject, lang, chatKey, exercise, solution, 
 
   useEffect(() => () => ctlRef.current?.abort(), []);
   // askTutor from elsewhere on the screen: open, then send (or leave it in the box).
-  const askRef = useRef<(q: string) => void>(() => {});
+  const askRef = useRef<(q: string, topic: string) => void>(() => {});
   useEffect(() => {
-    askRef.current = (q: string) => {
+    askRef.current = (q: string, topic: string) => {
       setOpen(true);
+      if (topic) setTopics((x) => ({ ...x, [chatKey]: topic }));
       if (busy || !ready) setDraft(q);
       else send(q);
     };
   });
   useEffect(() => {
-    const on = (e: Event) => { const q = (e as CustomEvent).detail; if (typeof q === "string" && q.trim()) askRef.current(q); };
+    const on = (e: Event) => {
+      const d = (e as CustomEvent).detail as { text?: unknown; topic?: unknown } | null;
+      if (typeof d?.text === "string" && d.text.trim()) askRef.current(d.text, typeof d.topic === "string" ? d.topic : "");
+    };
     window.addEventListener(ASK_EVENT, on);
     return () => window.removeEventListener(ASK_EVENT, on);
   }, []);
@@ -70,7 +83,7 @@ export default function TutorChat({ subject, lang, chatKey, exercise, solution, 
     const q = text.trim();
     if (!q || busy || !ready) return;
     const key = chatKey;
-    const history = msgs.filter((m) => !m.err).concat({ role: "user", text: q });
+    const history = msgs.filter((m) => !m.err && !m.local).concat({ role: "user", text: q });
     setDraft("");
     setMsgs(key, (m) => m.concat({ role: "user", text: q }, { role: "assistant", text: "" }));
     setBusy(true);
@@ -91,6 +104,19 @@ export default function TutorChat({ subject, lang, chatKey, exercise, solution, 
     ctlRef.current = null;
     setBusy(false);
   }
+
+  // "I understood": a note in the chat, the Check yourself topic ticked, and the chat
+  // tucks itself away so the student is back at the exercise.
+  function understood() {
+    const key = chatKey;
+    setMsgs(key, (m) => m.concat({ role: "user", text: DONE[lang].note, local: true }));
+    const topic = topics[key];
+    if (topic) window.dispatchEvent(new CustomEvent(UNDERSTOOD_EVENT, { detail: topic }));
+    setTopics((x) => ({ ...x, [key]: "" }));
+    setTimeout(() => setOpen(false), 700);
+  }
+  const last = msgs[msgs.length - 1];
+  const canClose = !busy && last?.role === "assistant" && !!last.text && !last.err;
 
   function key(e: React.KeyboardEvent) {
     // Escape closes the chat, not the whole Solve. React listens on the document, like
@@ -130,7 +156,7 @@ export default function TutorChat({ subject, lang, chatKey, exercise, solution, 
           </div>
         )}
         {msgs.map((m, i) => (
-          <div key={i} className={"tutormsg " + (m.role === "user" ? "me" : "ai")}>
+          <div key={i} className={"tutormsg " + (m.role === "user" ? "me" : "ai") + (m.local ? " done" : "")}>
             {m.role === "user" ? <p>{m.text}</p>
               : m.text ? <Prose text={m.text} />
               : busy && i === msgs.length - 1 ? <span className="tutortyping" aria-label="Writing"><i /><i /><i /></span>
@@ -138,6 +164,12 @@ export default function TutorChat({ subject, lang, chatKey, exercise, solution, 
             {m.err && <p className="tutorerr" role="alert">{m.err}</p>}
           </div>
         ))}
+        {canClose && (
+          <div className="tutorok">
+            <button type="button" className="btn sm okbtn" onClick={understood}>✓ {DONE[lang].ok}</button>
+            <button type="button" className="btn ghost sm" onClick={() => send(DONE[lang].moreAsk)}>{DONE[lang].more}</button>
+          </div>
+        )}
       </div>
       <form className="tutorform" onSubmit={(e) => { e.preventDefault(); send(draft); }}>
         <textarea
