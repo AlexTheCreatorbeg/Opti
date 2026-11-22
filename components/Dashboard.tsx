@@ -6,12 +6,12 @@ import { dayKey, dur, shortDate, weekStart } from "@/lib/time";
 import type { NoteKind, NoteRow, Session, TaskRow, TestRow } from "@/lib/types";
 import Prose from "./Prose";
 
-export type DashTab = "subjects" | "tests" | "cards" | "stats" | "timetable" | "notes";
+export type DashTab = "subjects" | "tests" | "cards" | "stats" | "timetable";
 
 // Ideas for a first Explore topic, so the empty page isn't a dead end.
 const IDEAS = ["Spanish", "Investing basics", "Python", "Chess openings", "Psychology", "Guitar theory"];
 
-// Notes that hold theory. Solutions, practice tests and flashcards stay in the Notebook.
+// Notes that hold theory. Solutions, practice tests and flashcards are not shown.
 const THEORY: NoteKind[] = ["theory", "formulas", "conspect", "review"];
 
 const greeting = (h: number) => (h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening");
@@ -118,7 +118,7 @@ export default function Dashboard(props: {
 
       {(!explore || subjects.length > 0) && <SubjectTiles explore={explore} subjects={subjects} tasks={tasks} sessions={sessions} now={now} notionOk={props.notionOk} onOpen={props.onOpen} onNew={props.onNew} onAll={() => props.onTab("subjects")} />}
 
-      {explore && subjects.length > 0 && <RecentTheory notes={notes} byCode={byCode} kinds={props.noteKinds} onNotebook={() => props.onTab("notes")} />}
+      {explore && subjects.length > 0 && <RecentTheory notes={notes} byCode={byCode} kinds={props.noteKinds} />}
     </section>
   );
 }
@@ -161,7 +161,7 @@ function SubjectTiles({ explore, subjects, tasks, sessions, now, notionOk, onOpe
 }
 
 // The newest theory notes: the subject, the topic and the theory itself, never the exercise.
-function RecentTheory({ notes, byCode, kinds, onNotebook }: { notes: NoteRow[] | null; byCode: (c: string) => Subject | undefined; kinds: Record<NoteKind, string>; onNotebook: () => void }) {
+function RecentTheory({ notes, byCode, kinds }: { notes: NoteRow[] | null; byCode: (c: string) => Subject | undefined; kinds: Record<NoteKind, string> }) {
   const recent = (notes || []).filter((n) => THEORY.includes(n.kind)).sort((a, b) => b.created - a.created).slice(0, 4);
   const ids = recent.map((n) => n.id).join(",");
   const [md, setMd] = useState<Record<string, string>>({});
@@ -176,7 +176,7 @@ function RecentTheory({ notes, byCode, kinds, onNotebook }: { notes: NoteRow[] |
   }, [ids]);
   return (
     <div className="card">
-      <div className="outhead"><h2>Recent theory</h2><button className="linkbtn" type="button" onClick={onNotebook}>Notebook</button></div>
+      <h2>Recent theory</h2>
       {recent.length ? (
         <div className="theory">
           {recent.map((n) => (
@@ -188,7 +188,7 @@ function RecentTheory({ notes, byCode, kinds, onNotebook }: { notes: NoteRow[] |
           ))}
         </div>
       ) : (
-        <p className="note">{notes ? "No theory saved yet. When you finish a Solve, Opti offers to save its formulas and rules here." : "Reading your Notebook…"}</p>
+        <p className="note">{notes ? "No theory saved yet. When you finish a Solve, Opti offers to save its formulas and rules here." : "Reading your theory…"}</p>
       )}
     </div>
   );

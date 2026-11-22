@@ -732,38 +732,6 @@ ${solution || "(still being written)"}
 </solution_shown_to_the_student>`;
 }
 
-// ---------- Poems by heart ----------
-
-// Reads a poem off photos (a textbook page, a handout), word for word.
-export function poemReadPrompt(pasted: string) {
-  return `These photos show a poem the student has to learn by heart${pasted.trim() ? `, and they also typed this:\n\n${pasted.trim()}\n\n` : ". "}Copy the poem exactly as printed: every word, letter, Lithuanian mark (ą č ę ė į š ų ū ž) and punctuation mark, line by line. Never correct, modernise or shorten it.
-
-- stanzas: each stanza (posmas) as its list of lines, in order. A poem printed without gaps between stanzas is one stanza.
-- title: the poem's title as printed; "" if none.
-- author: the poet's name as printed; "" if none.
-- Leave out everything that isn't the poem: page numbers, questions, exercises, footnotes, notes about the author.
-- If the poem goes on to another photo, join it up in order.`;
-}
-
-// Memory hints for a poem already split into stanzas. The text itself is never changed.
-export function poemHelpPrompt(text: string[][], title: string, author: string, lang: "lt" | "en") {
-  const lt = lang === "lt";
-  const numbered = text.map((s, i) => `[${i + 1}]\n${s.join("\n")}`).join("\n\n");
-  return `A ${lt ? "Lithuanian " : ""}school student has to learn this poem by heart${title ? `: "${title}"` : ""}${author ? ` by ${author}` : ""}.
-
-${numbered}
-
-Help them remember it. Write everything in ${lt ? "Lithuanian (simple, natural, like talking to a 16-year-old)" : "English"}.
-
-- title: the poem's title (keep it if given; otherwise the first line).
-- author: the poet (keep it if given; "" if you don't know it for sure).
-- about: two or three short sentences: what the poem is about, its mood, and its main thought, so the student understands what they're saying.
-- help: exactly ${text.length} items, one per numbered stanza, in order:
-  - gist: one short sentence, what this stanza says, in plain words.
-  - picture: one vivid scene to imagine that holds this stanza's key words in the order they come, so seeing the scene brings the lines back. Name the key words from the text in it.
-Never quote the whole stanza back, and never change the poem.`;
-}
-
 // ---------- Solve Map's General solution: theory + a really simple example (lib/stepWork.ts) ----------
 // Written next to the map, as its own small request. Raw string, so the doubled LaTeX
 // backslashes reach Claude as written. LANG is filled in.

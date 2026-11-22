@@ -26,14 +26,13 @@ import EngSolve from "./EngSolve";
 import { ENG_KEYS, ENG_SKILLS, type EngSkill } from "@/lib/engSolve";
 import Flashcards from "./Flashcards";
 import Homework from "./Homework";
-import Notebook from "./Notebook";
 import PhotoTasks, { type PhotoPick } from "./PhotoTasks";
 import PinnedExercise, { fitPin, newPin, type Pin } from "./PinnedExercise";
-import Poems, { AddPoem, addPoem } from "./Poems";
 import Prose from "./Prose";
 import Settings from "./Settings";
 import Revise, { type RevView } from "./Revise";
 import Tests from "./Tests";
+import TheorySheet from "./TheorySheet";
 import PhysSolve from "./PhysSolve";
 import SolveMap from "./SolveMap";
 import SolveWorkspace from "./SolveWorkspace";
@@ -46,7 +45,7 @@ import Logo from "./Logo";
 // The language a subject's notes are named in.
 const noteLang = (s: Subject): "lt" | "en" => (s.lang === "en" || s.kind === "eng" ? "en" : "lt");
 
-type Tab = "home" | "subjects" | "revise" | "notes" | "stats" | "timetable" | "settings";
+type Tab = "home" | "subjects" | "revise" | "stats" | "timetable" | "settings";
 // The rail's tabs. Explore has no timetable or tests (Revise is just flashcards there), and calls its subjects topics.
 const tabsFor = (mode: Mode): [Tab, string, string][] => [
   ["home", "tabHome", "Dashboard"],
@@ -54,7 +53,6 @@ const tabsFor = (mode: Mode): [Tab, string, string][] => [
   ["revise", "tabRevise", "Revise"],
   ["stats", "tabStats", "Progress"],
   ...(mode === "school" ? [["timetable", "tabTimetable", "Calendar"] as [Tab, string, string]] : []),
-  ["notes", "tabNotes", "Notebook"],
   ["settings", "tabSettings", "Settings"],
 ];
 
@@ -73,20 +71,16 @@ const TAB_ICON: Record<Tab, React.ReactNode> = {
   stats: <><path d="M4 20h16" /><path d="M6.5 16.5v-4M11 16.5V9M15.5 16.5v-6M20 16.5V5.5" /></>,
   // a calendar page
   timetable: <><rect x="3.5" y="5" width="17" height="15.5" rx="2" /><path d="M3.5 10h17M8 3v4M16 3v4M7.5 14h2M11 14h2M14.5 14h2M7.5 17h2M11 17h2" /></>,
-  // a notebook with a spine and lines
-  notes: <><path d="M6 3.5h11.5a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H6z" /><path d="M6 3.5v17M4 7.5h4M4 12h4M4 16.5h4M10.5 8h5.5M10.5 11.5h5.5" /></>,
 };
-const HASH: Record<string, Tab> = { "#settings": "settings", "#home": "home", "#dashboard": "home", "#subjects": "subjects", "#timetable": "timetable", "#homework": "stats", "#progress": "stats", "#notebook": "notes", "#revise": "revise", "#tests": "revise", "#flashcards": "revise", "#cards": "revise", "#poems": "revise" };
+const HASH: Record<string, Tab> = { "#settings": "settings", "#home": "home", "#dashboard": "home", "#subjects": "subjects", "#timetable": "timetable", "#homework": "stats", "#progress": "stats", "#revise": "revise", "#tests": "revise", "#flashcards": "revise", "#cards": "revise" };
 // The Revise tab's parts, shown under it on the rail.
 const REV_SUBS: [RevView, string, React.ReactNode][] = [
   // a clipboard with a tick: tests
   ["tests", "Tests", <><rect x="5" y="4.5" width="14" height="16" rx="2.2" /><path d="M9 4.5V3.5h6v1M9 13l2.2 2.2L15.5 11" /></>],
   // two cards fanned out: flashcards
   ["cards", "Flashcards", <><rect x="8" y="6" width="12" height="14" rx="2" /><path d="M16 6V5a1.5 1.5 0 0 0-1.5-1.5H5.5A1.5 1.5 0 0 0 4 5v11a1.5 1.5 0 0 0 1.5 1.5H8" /><path d="M11.5 11.5h5M11.5 14.5h3.5" /></>],
-  // a quill: poems
-  ["poems", "Poems", <><path d="M20 4c-6 0-11 4.5-12.5 11.5L6 20" /><path d="M20 4c0 6-3.5 10.5-11.5 11.5" /><path d="M9.5 11.5h5" /></>],
 ];
-const HASH_REV: Record<string, RevView> = { "#tests": "tests", "#flashcards": "cards", "#cards": "cards", "#poems": "poems" };
+const HASH_REV: Record<string, RevView> = { "#tests": "tests", "#flashcards": "cards", "#cards": "cards" };
 
 const SETUP_MSG = "Opti needs its keys. Add ANTHROPIC_API_KEY and NOTION_TOKEN to .env.local (see .env.example), then restart the dev server.";
 const MATERIAL_LABEL: Record<MaterialKind, string> = { homework: "Homework from photo", material: "Study material" };
@@ -115,8 +109,6 @@ const usesMap = (s: Subject) => s.kind === "calc" && subjectMode(s) === "school"
 const usesPhys = (s: Subject) => s.kind === "phys" && subjectMode(s) === "school";
 // English Solve is four skills: Vocabulary, Reading, Writing and Exercises (see EngSolve.tsx).
 const usesEng = (s: Subject) => s.kind === "eng" && subjectMode(s) === "school";
-// Lietuvių kalba gets a Poem button: poems learned by heart, kept on the Revise tab.
-const poemsOn = (s: Subject) => s.kind === "lt" && subjectMode(s) === "school";
 
 // The line under a finished Solve Map, before it is opened.
 function mapNote(maps: MapSlot[], busy: boolean) {
@@ -219,13 +211,10 @@ export default function Opti() {
   const [tasks, setTasks] = useState<TaskRow[] | null>(null);
   const [tasksErr, setTasksErr] = useState("");
   const [notes, setNotes] = useState<NoteRow[] | null>(null);
-  const [notesErr, setNotesErr] = useState("");
   const [tests, setTests] = useState<TestRow[] | null>(null);
   const [testsErr, setTestsErr] = useState("");
   const [openTest, setOpenTest] = useState<string | null>(null); // the test open on the Revise tab
-  const [poemAdd, setPoemAdd] = useState<SubjectCode | null>(null); // the Poem button's sheet, for this subject
-  const [poemStart, setPoemStart] = useState<string | null>(null); // a poem just added there, opened on the Revise tab
-  const [revView, setRevView] = useState<RevView>(init.rev); // Tests, Flashcards or Poems on the Revise tab
+  const [revView, setRevView] = useState<RevView>(init.rev); // Tests or Flashcards on the Revise tab
   const [deckStart, setDeckStart] = useState<{ deck: string; study: boolean } | null>(null); // a deck Flashcards opens on
   const [events, setEvents] = useState<EventRow[] | null>(null); // school events on the Calendar tab
   const [eventsErr, setEventsErr] = useState("");
@@ -275,8 +264,8 @@ export default function Opti() {
   const tabsRef = useRef<HTMLDivElement>(null);
   const attachRef = useRef<HTMLInputElement>(null);
   const scanRef = useRef<HTMLInputElement>(null);
-  const [adding, setAdding] = useState<false | "side" | "notes">(false); // the Add material sheet, opened from the side button or the Notebook
-  const [theoryIn, setTheoryIn] = useState<AddInput | null>(null); // material on its way to the Notebook as theory
+  const [adding, setAdding] = useState(false); // the Add material sheet
+  const [theoryIn, setTheoryIn] = useState<AddInput | null>(null); // material on its way to Notion as a theory note
   const [custom, setCustom] = useState<Subject[]>(() => lsGet<Subject[]>(KEYS.subjects, [])); // the student's own subjects
   const [editing, setEditing] = useState<Subject | "new" | null>(null); // the subject editor
   const [newName, setNewName] = useState(""); // a name suggested for a new topic
@@ -294,9 +283,9 @@ export default function Opti() {
   // On a phone, Add homework opens the camera straight away; the shot lands in the sheet.
   const camRef = useRef<HTMLInputElement>(null);
   const [shot, setShot] = useState<File[]>([]);
-  const openAdd = (from: "side" | "notes" = "side") => {
+  const openAdd = () => {
     setShot([]);
-    setAdding(from);
+    setAdding(true);
     if (matchMedia("(pointer: coarse)").matches) camRef.current?.click();
   };
 
@@ -320,11 +309,11 @@ export default function Opti() {
     const keep = current && findSubject(subjects, current) && subjectMode(findSubject(subjects, current)!) === m;
     if (!keep) { setCurrent(null); setTaskSel([]); setPhotos([]); setNote(""); }
   }
-  // Opens a tab. "tests", "cards" and "poems" are the parts of the Revise tab.
+  // Opens a tab. "tests" and "cards" are the parts of the Revise tab.
   function goTab(t: Tab | RevView) {
     setDeckStart(null);
     setCalDay(null);
-    if (t === "tests" || t === "cards" || t === "poems") { setRevView(t); setTab("revise"); }
+    if (t === "tests" || t === "cards") { setRevView(t); setTab("revise"); }
     else setTab(t);
   }
   function openTestTab(id: string) {
@@ -368,9 +357,7 @@ export default function Opti() {
     try {
       const j = await getJson("/api/notes");
       setNotes(j.notes as NoteRow[]);
-      setNotesErr("");
-    } catch (e) {
-      setNotesErr((e as Error).message);
+    } catch {
       setNotes((n) => n ?? []);
     }
   }, []);
@@ -725,7 +712,7 @@ export default function Opti() {
     if (savedRef.current) saveResult({ ...savedRef.current, cards });
     const ntitle = "Vocab: " + topic;
     if (!hasNote("ENG", "cards", ntitle))
-      setOffer({ note: { subject: "ENG", kind: "cards", title: ntitle, taskId: null, cards }, text: `Save these ${cards.length} vocab flashcards to your ENG Notebook in Notion?`, state: "ask" });
+      setOffer({ note: { subject: "ENG", kind: "cards", title: ntitle, taskId: null, cards }, text: `Save these ${cards.length} vocab flashcards to Notion?`, state: "ask" });
   }
 
   // mat: material from the Add sheet, worked on instead of the Notion homework.
@@ -827,7 +814,7 @@ export default function Opti() {
         saveResult({ subject: s.code, act, task: label, title, text, cards: null });
         const [name] = await nameNotes([{ subject: s.code, md: text, title: label }], noteLang(s));
         if (!hasNote(s.code, "conspect", name || label))
-          setOffer({ note: { subject: s.code, kind: "conspect", title: name || label, taskId: task?.id || null, md: text }, text: `Save this conspect${name ? ` on "${name}"` : ""} to your ${s.code} Notebook in Notion?`, state: "ask" });
+          setOffer({ note: { subject: s.code, kind: "conspect", title: name || label, taskId: task?.id || null, md: text }, text: `Save this conspect${name ? ` on "${name}"` : ""} to Notion?`, state: "ask" });
       } else {
         await makeCards(s, cardsPrompt(s, content, n) + extra, media, title, label, task?.id || null);
       }
@@ -853,7 +840,7 @@ export default function Opti() {
     if (text == null) return;
     saveResult({ subject: s.code, act, task: label, title, text, cards: null });
     if (!hasNote(s.code, "conspect", label))
-      setOffer({ note: { subject: s.code, kind: "conspect", title: label, taskId: null, md: text }, text: `Save this conspect to your ${s.code} Notebook in Notion?`, state: "ask" });
+      setOffer({ note: { subject: s.code, kind: "conspect", title: label, taskId: null, md: text }, text: `Save this conspect to Notion?`, state: "ask" });
   }
 
   // Flashcards from Claude's JSON answer, shown at once and offered to the Notebook.
@@ -873,7 +860,7 @@ export default function Opti() {
     saveResult({ subject: s.code, act: "cards", task: label, title: t, text: null, cards });
     const ntitle = j.data.title || label;
     if (!hasNote(s.code, "cards", ntitle))
-      setOffer({ note: { subject: s.code, kind: "cards", title: ntitle, taskId, cards }, text: `Save these ${cards.length} flashcards to your ${s.code} Notebook in Notion?`, state: "ask" });
+      setOffer({ note: { subject: s.code, kind: "cards", title: ntitle, taskId, cards }, text: `Save these ${cards.length} flashcards to Notion?`, state: "ask" });
   }
 
   // ---------- photos ----------
@@ -941,13 +928,9 @@ export default function Opti() {
       if (!code || !byCode(code)) return setScan({ from: "side", subject: null, busy: false, text: "Opti couldn't tell the subject. Open Add again and pick one.", bad: true });
       setScan(null);
     }
-    // Theory goes to the Notebook, where Claude writes it and the student checks it before it is saved.
-    if (input.act === "theory") {
-      const ts = byCode(code);
-      if (ts && subjectMode(ts) !== mode) setModeState(subjectMode(ts));
-      setTab("notes");
-      return setTheoryIn({ ...input, subject: code });
-    }
+    // Theory: Claude writes it and the student checks it before it is saved to Notion,
+    // ready to pick for a test.
+    if (input.act === "theory") return setTheoryIn({ ...input, subject: code });
     setTab("subjects");
     setCurrent(code);
     setPhotos(input.photos);
@@ -1069,7 +1052,7 @@ export default function Opti() {
     if (ls.taskId && notes?.some((x) => x.taskId === ls.taskId && THEORY_KINDS.includes(x.kind))) return;
     retryTheory.current = () => void autoTheory(s, ls);
     const note = { subject: s.code, kind: "theory" as const, title: "", taskId: ls.taskId };
-    setOffer({ note, text: `Writing the theory of this exercise into your ${s.code} Notebook…`, state: "saving" });
+    setOffer({ note, text: "Saving the theory of this exercise to Notion…", state: "saving" });
     try {
       const have = (notes || []).filter((x) => x.subject === s.code && THEORY_KINDS.includes(x.kind)).map((x) => x.title);
       const j = await postJson("/api/claude/json", { kind: "theory", prompt: solveTheoryPrompt(s, ls.task, ls.text, have) });
@@ -1079,9 +1062,9 @@ export default function Opti() {
       const saved = await postJson("/api/notes", { ...note, title, md });
       setNotes((cur) => [saved.note as NoteRow, ...(cur || [])]);
       retryTheory.current = null;
-      setOffer({ note: { ...note, title, md }, text: `Saved "${title}" to your ${s.code} Notebook: formulas, theory and the method.`, state: "saved" });
+      setOffer({ note: { ...note, title, md }, text: `Saved "${title}" to Notion: formulas, theory and the method. Pick it for a test on Revise.`, state: "saved" });
     } catch (e) {
-      setOffer({ note, text: (e instanceof UiError ? e.message + " " : "") + "The theory wasn't saved to the Notebook.", state: "failed" });
+      setOffer({ note, text: (e instanceof UiError ? e.message + " " : "") + "The theory wasn't saved to Notion.", state: "failed" });
     }
   }
 
@@ -1115,7 +1098,7 @@ export default function Opti() {
     else if (a) { setCurrent(a.subject); scrollTo(panelRef.current, "start"); }
   }
 
-  // ---------- notebook ----------
+  // ---------- saved notes (theory, conspects, flashcards in Notion) ----------
   const hasNote = (code: SubjectCode, kind: NoteRow["kind"], title: string) => !!notes?.some((x) => x.subject === code && x.kind === kind && x.title === title);
 
   async function acceptOffer() {
@@ -1126,15 +1109,10 @@ export default function Opti() {
     try {
       const j = await getJson("/api/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...o, title: o.title.slice(0, 120) }) });
       setNotes((cur) => [j.note as NoteRow, ...(cur || [])]);
-      setOffer({ ...offer, state: "saved", text: `Saved to the ${o.subject} Notebook in Notion.` });
+      setOffer({ ...offer, state: "saved", text: "Saved to Notion." });
     } catch (e) {
       setOffer({ ...offer, state: "failed", text: (e as Error).message || "Saving failed. Try again." });
     }
-  }
-
-  async function deleteNote(id: string) {
-    await getJson("/api/notes/" + id, { method: "DELETE" });
-    setNotes((c) => (c || []).filter((x) => x.id !== id));
   }
 
   // ---------- dashboard ----------
@@ -1346,7 +1324,7 @@ export default function Opti() {
         <div className="offer" role="status">
           <span>{offer.text}</span>
           <div className="actions">
-            {(offer.state === "ask" || offer.state === "failed") && <button className="btn sm" type="button" onClick={acceptOffer}>{offer.state === "failed" ? "Try again" : "Save to Notebook"}</button>}
+            {(offer.state === "ask" || offer.state === "failed") && <button className="btn sm" type="button" onClick={acceptOffer}>{offer.state === "failed" ? "Try again" : "Save to Notion"}</button>}
             {offer.state !== "saving" && <button className="btn ghost sm" type="button" onClick={() => setOffer(null)}>{offer.state === "saved" ? "Close" : "No thanks"}</button>}
           </div>
         </div>
@@ -1496,13 +1474,11 @@ export default function Opti() {
                 </div>
               ) : featureBtn("solve", true))}
 
-              {(curMore.length > 0 || poemsOn(cur)) && (
-                <div className={"acts" + ((curMore.length + (poemsOn(cur) ? 1 : 0)) % 2 ? "" : " two")}>
+              {curMore.length > 0 && (
+                <div className={"acts" + (curMore.length % 2 ? "" : " two")}>
                   {curMore.map((f) => featureBtn(f.key))}
-                  {poemsOn(cur) && <button className="act" type="button" onClick={() => setPoemAdd(cur.code)}><b>Poem</b><small>Add a poem (eilėraštis) from text or a photo, then learn it by heart stanza by stanza</small></button>}
                 </div>
               )}
-              {poemsOn(cur) && <button className="linkbtn" type="button" style={{ alignSelf: "flex-start" }} onClick={() => goTab("poems")}>Open my poems</button>}
 
               {!explore && <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <label className="lbl" htmlFor="note">Anything to add? <span style={{ color: "var(--muted)", fontWeight: 400 }}>(optional, e.g. &quot;only part b&quot; or &quot;explain simpler&quot;)</span></label>
@@ -1603,7 +1579,16 @@ export default function Opti() {
       )}
 
       <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { setShot(Array.from(e.target.files || [])); e.target.value = ""; }} />
-      {adding && <AddHomework subjects={adding === "notes" ? modeSubjects : schoolSubjects} shot={shot} theory={adding === "notes"} onSubmit={addMaterial} onClose={closeAdd} />}
+      {adding && <AddHomework subjects={schoolSubjects} shot={shot} onSubmit={addMaterial} onClose={closeAdd} />}
+      {theoryIn && (
+        <TheorySheet
+          key={theoryIn.photos.length + theoryIn.text}
+          input={theoryIn}
+          subjects={subjects}
+          onClose={() => setTheoryIn(null)}
+          onSaved={(n) => { setNotes((cur) => [n, ...(cur || [])]); setTheoryIn(null); }}
+        />
+      )}
       {found && <PhotoTasks pick={found} subjects={schoolSubjects} saving={pickSaving} err={pickErr} onSave={savePicked} onClose={() => { if (!pickSaving) setFound(null); }} />}
 
       {editing && (
@@ -1736,22 +1721,6 @@ export default function Opti() {
       })()}
       {toDeck && res && res.cards.length > 0 && <SaveToDeck cards={res.cards} deck={res.subject + "::" + (res.title.split(" · ").slice(2).join(" · ") || res.task || "Cards").replace(/::/g, " ").slice(0, 80)} onClose={() => setToDeck(false)} />}
       {pin && <PinnedExercise pin={pin} onChange={movePin} onClose={unpin} />}
-      {poemAdd && (
-        <AddPoem
-          poem={null}
-          subject={poemAdd}
-          subjects={schoolSubjects}
-          notionOk={!svc || svc.notion}
-          claudeOk={!!svc?.claude}
-          onSave={async (x) => {
-            const p = await addPoem(x, { notionOk: !svc || svc.notion, subjects: schoolSubjects, onEvents: (f) => setEvents((cur) => f(cur || [])), onErr: () => {} });
-            setPoemStart(p.id);
-            goTab("poems");
-          }}
-          onClose={() => setPoemAdd(null)}
-        />
-      )}
-
       {tab === "revise" && (
         <Revise
           view={revView}
@@ -1788,26 +1757,6 @@ export default function Opti() {
               onOpenTest={openTestTab}
             />
           }
-          poems={<Poems key={poemStart || ""} start={poemStart} subjects={schoolSubjects} notionOk={!svc || svc.notion} claudeOk={!!svc?.claude} onEvents={(f) => setEvents((cur) => f(cur || []))} />}
-        />
-      )}
-      {tab === "notes" && (
-        <Notebook
-          notes={notes && notes.filter((x) => inMode(x.subject))}
-          err={notesErr}
-          kinds={KIND_LABEL}
-          subjects={modeSubjects}
-          tests={explore ? [] : (tests || []).filter((t) => inMode(t.subject))}
-          claudeOk={!!svc?.claude}
-          notionOk={!svc || svc.notion}
-          onDelete={deleteNote}
-          onNotes={(f) => setNotes((cur) => f(cur || []))}
-          onTests={(f) => setTests((cur) => f(cur || []))}
-          onOpenTest={openTestTab}
-          onStudyDeck={studyDeck}
-          onAdd={() => openAdd("notes")}
-          incoming={theoryIn}
-          onIncomingDone={() => setTheoryIn(null)}
         />
       )}
       {tab === "stats" && <Homework sessions={sessions.filter((x) => inMode(x.subject))} subjects={modeSubjects} mode={mode} goalMin={goalMin} onGoal={setGoalMin} onDelete={(id) => setSessions((c) => c.filter((x) => x.id !== id))} />}
