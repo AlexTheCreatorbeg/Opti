@@ -119,7 +119,7 @@ export default function BottomBar({ hidden, page, subjects, history, busy, addin
           <div className="oblist" ref={listRef} aria-live="polite">
             {msgs.map((m, i) => (
               <div key={i} className={"tutormsg " + (m.role === "user" ? "me" : "ai")}>
-                {m.role === "user" ? <p>{m.text}</p>
+                {m.role === "user" ? <Prose text={m.text} />
                   : m.text ? <Prose text={m.text} />
                   : sending && i === msgs.length - 1 ? <span className="tutortyping" aria-label="Writing"><i /><i /><i /></span>
                   : null}
