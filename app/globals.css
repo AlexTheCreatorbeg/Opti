@@ -1664,3 +1664,8 @@ body{background:var(--canvas)}
 .ckasks .fchip{min-height:34px;font-size:13px;text-align:left;height:auto;padding:6px 12px}
 .ckform{display:flex;gap:8px}
 .ckform .field{flex:1;min-width:0}
+.tutorok{display:flex;flex-wrap:wrap;gap:8px;align-self:flex-start}
+.tutorok .okbtn{background:var(--ok);border-color:var(--ok);color:#fff}
+.tutormsg.me.done{background:var(--ok-bg);border-color:var(--ok);color:var(--ok);font-weight:600}
+.ckclear{align-self:flex-start;font-size:13px;font-weight:600;color:var(--ok)}
+.ckasks .fchip.clear{border-color:var(--ok);background:var(--ok-bg);color:var(--ok)}
