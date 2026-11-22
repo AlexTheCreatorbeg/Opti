@@ -133,35 +133,6 @@ const SCHEMAS = {
     required: ["topics"],
     additionalProperties: false,
   },
-  poem: {
-    type: "object",
-    properties: {
-      title: { type: "string" },
-      author: { type: "string" },
-      stanzas: { type: "array", items: { type: "array", items: { type: "string" } } },
-    },
-    required: ["title", "author", "stanzas"],
-    additionalProperties: false,
-  },
-  poemhelp: {
-    type: "object",
-    properties: {
-      title: { type: "string" },
-      author: { type: "string" },
-      about: { type: "string" },
-      help: {
-        type: "array",
-        items: {
-          type: "object",
-          properties: { gist: { type: "string" }, picture: { type: "string" } },
-          required: ["gist", "picture"],
-          additionalProperties: false,
-        },
-      },
-    },
-    required: ["title", "author", "about", "help"],
-    additionalProperties: false,
-  },
   essaycheck: PART_CHECK_SCHEMA,
   essaytask: ESSAY_TASK_SCHEMA,
   essayreport: ESSAY_REPORT_SCHEMA,
@@ -206,8 +177,7 @@ const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"] as co
 type ImageType = (typeof IMAGE_TYPES)[number];
 
 // One JSON answer: flashcards, an English word list, an essay paragraph checked, homework grouped into topics, a theory
-// note from material or names for notes from a prompt, a poem read off photos or memory
-// hints for one, or a timetable from a photo.
+// note from material or names for notes from a prompt, or a timetable from a photo.
 export async function POST(req: Request) {
   if (!hasClaudeKey()) return Response.json({ code: "no_key" }, { status: 503 });
   const b = (await req.json().catch(() => ({}))) as { kind?: string; section?: string; prompt?: string; image?: string; mediaType?: string; images?: unknown; pagePhotos?: unknown; effort?: string };
@@ -226,7 +196,7 @@ export async function POST(req: Request) {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     const sec = (b.section && Object.hasOwn(PHYS_SECTIONS, b.section) ? b.section : "work") as PhysSection;
     schema = b.kind === "solvemap" ? SOLVE_MAP_SCHEMA : b.kind === "stepwork" ? STEP_WORK_SCHEMA : b.kind === "mathdiagram" ? MATH_DIAGRAM_SCHEMA : b.kind === "physsplit" ? PHYS_SPLIT_SCHEMA : physSchema(sec);
-  } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "words" || b.kind === "vocab" || b.kind === "topics" || b.kind === "theory" || b.kind === "names" || b.kind === "poem" || b.kind === "poemhelp" || b.kind === "essaycheck" || b.kind === "essaytask" || b.kind === "essayreport" || b.kind === "selftest") && typeof b.prompt === "string") {
+  } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "words" || b.kind === "vocab" || b.kind === "topics" || b.kind === "theory" || b.kind === "names" || b.kind === "essaycheck" || b.kind === "essaytask" || b.kind === "essayreport" || b.kind === "selftest") && typeof b.prompt === "string") {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
     schema = SCHEMAS[b.kind];
   } else if (b.kind === "vbe" && typeof b.prompt === "string" && b.section && Object.hasOwn(VBE_SCHEMAS, b.section)) {

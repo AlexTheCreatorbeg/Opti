@@ -126,7 +126,7 @@ export default function Tests(p: Props) {
       <div className="outhead">
         <div>
           <h1>Tests</h1>
-          <p className="note">Pick the theory a test covers from your Notebook and add photos. Opti writes a review of the essential info and methods, then a test with active recall and practice exercises.</p>
+          <p className="note">Pick the theory a test covers and add photos. Opti writes a review of the essential info and methods, then a test with active recall and practice exercises.</p>
         </div>
         <button className="btn" type="button" disabled={!canMake} onClick={() => setEditing("new")}>New test</button>
       </div>
@@ -138,7 +138,7 @@ export default function Tests(p: Props) {
         <div className="card learnbox welcome">
           <h2>Get ready for a test</h2>
           <ol className="steps">
-            <li><b>Pick the theory</b> from your Notebook. It fills up by itself each time you finish a Solve task.</li>
+            <li><b>Pick the theory</b> you saved. It fills up by itself each time you finish a Solve task.</li>
             <li><b>Add photos</b> if you have them: the teacher&apos;s topic list, textbook pages, notes.</li>
             <li><b>Read the review</b> of the essential info and methods, then <b>take the test</b>: active recall first, then practice exercises.</li>
           </ol>
@@ -271,7 +271,7 @@ function TestEditor({ test, subjects, notes, onTests, onDone }: Props & { test: 
   async function save() {
     if (!s || saving || pics.reading) return;
     if (!name.trim()) return setErr("Give the test a name, e.g. Kontrolinis: funkcijos.");
-    if (!mine.length && !pics.photos.length && !had?.length && !test?.taskIds.length) return setErr("Pick some theory from your Notebook or add a photo, so Opti knows what the test covers.");
+    if (!mine.length && !pics.photos.length && !had?.length && !test?.taskIds.length) return setErr("Pick some of your saved theory or add a photo, so Opti knows what the test covers.");
     setSaving("Saving the test…");
     setErr("");
     try {
@@ -310,7 +310,7 @@ function TestEditor({ test, subjects, notes, onTests, onDone }: Props & { test: 
       <div className="outhead">
         <div>
           <h1>{test ? "Edit test" : "New test"}</h1>
-          <p className="note">Pick the theory the test covers from your Notebook and add photos (the teacher&apos;s topic list, textbook pages, notes). Opti writes a review of the essential info and methods, then a test to prepare with.</p>
+          <p className="note">Pick the theory the test covers and add photos (the teacher&apos;s topic list, textbook pages, notes). Opti writes a review of the essential info and methods, then a test to prepare with.</p>
         </div>
         <button className="btn ghost sm" type="button" disabled={!!saving} onClick={() => onDone(null)}>Cancel</button>
       </div>
@@ -340,8 +340,8 @@ function TestEditor({ test, subjects, notes, onTests, onDone }: Props & { test: 
       <div className="card">
         <div className="outhead">
           <div>
-            <h2>Theory from your Notebook</h2>
-            <p className="note">{list.length ? `${mine.length} of ${list.length} ${s?.code || ""} notes picked.` : `No ${s?.name || ""} theory in your Notebook yet. Finish a Solve task or use Add material on the Notebook tab, or just add photos below.`}</p>
+            <h2>Your saved theory</h2>
+            <p className="note">{list.length ? `${mine.length} of ${list.length} ${s?.code || ""} notes picked.` : `No ${s?.name || ""} theory saved yet. Finish a Solve task or use Add material, or just add photos below.`}</p>
           </div>
           {list.length > 1 && (
             <div className="actions">
@@ -673,7 +673,7 @@ function TestDetail(p: Props & { test: TestRow; now: number; fresh: boolean; onE
   async function gather(): Promise<TestMaterial> {
     const rows = test.taskIds.map((id) => (tasks || []).find((t) => t.id === id)).filter((t): t is TaskRow => !!t).sort((a, b) => coursePos(a) - coursePos(b));
     const shots = photos ?? ((await getJson("/api/tests/" + test.id + "/photos").catch(() => ({ photos: [] }))).photos as TestPhoto[]);
-    if (!rows.length && !pinned.length && !shots.length) throw new UiError("This test has nothing to work from yet. Press Edit and pick theory from your Notebook, or add photos.");
+    if (!rows.length && !pinned.length && !shots.length) throw new UiError("This test has nothing to work from yet. Press Edit and pick some of your saved theory, or add photos.");
     const linked = (notes || []).filter((n) => n.taskId && test.taskIds.includes(n.taskId) && INPUT_KINDS.includes(n.kind) && !test.noteIds.includes(n.id));
     await readPages(pinned.map((n) => n.id).concat(rows.map((t) => t.id), linked.map((n) => n.id)), (done, all) => setStatus(`Reading your theory from Notion… ${done}/${all}`));
     const theory = pinned.map((n) => `## ${n.title}\n${cap(pageCache.get(n.id) || "", 8000)}`).join("\n\n");
@@ -685,7 +685,7 @@ function TestDetail(p: Props & { test: TestRow; now: number; fresh: boolean; onE
   // Saves what was made to the Notebook, linked to the test; it replaces the one made before.
   // Returns the test as Notion has it now, so a next save builds on it.
   async function keep(kind: OutKind, body: { md?: string; cards?: Card[] }, cur: TestRow = test) {
-    setStatus("Saving to your Notebook in Notion…");
+    setStatus("Saving to Notion…");
     const j = await postJson("/api/notes", { subject: s.code, kind, title: `${test.name} · ${OUT_TITLE[kind]}`, taskId: test.taskIds[0] || null, ...body });
     const note = j.note as NoteRow;
     if (body.md) pageCache.set(note.id, body.md);
@@ -792,7 +792,7 @@ function TestDetail(p: Props & { test: TestRow; now: number; fresh: boolean; onE
       setStatus("Putting them in the test's deck…");
       const e = await toDeck(test, cards);
       setDeck(deckInfo(test));
-      if (e) setErr("The flashcards are in your Notebook, but not in the deck yet: " + e);
+      if (e) setErr("The flashcards are saved in Notion, but not in the deck yet: " + e);
     } catch (e) {
       setErr(e instanceof UiError ? e.message : "Something went wrong. Try again.");
     } finally {
@@ -898,7 +898,7 @@ function TestDetail(p: Props & { test: TestRow; now: number; fresh: boolean; onE
           <ul className="checks">
             <li className={r.review ? "ok" : ""}>
               <span className="ck" aria-hidden="true" />
-              <span className="txt"><b>Review</b><small>{r.review ? "The essential info and methods, saved in your Notebook. Read it first." : "The essential info and methods of everything the test covers."}</small></span>
+              <span className="txt"><b>Review</b><small>{r.review ? "The essential info and methods, saved in Notion. Read it first." : "The essential info and methods of everything the test covers."}</small></span>
             </li>
             <li className={score && score.total && score.known / score.total >= 0.8 ? "ok" : ""}>
               <span className="ck" aria-hidden="true" />
@@ -938,7 +938,7 @@ function TestDetail(p: Props & { test: TestRow; now: number; fresh: boolean; onE
         <div className="card">
           <h2>What the test is built from</h2>
           <div>
-            <span className="lbl">Theory from your Notebook</span>
+            <span className="lbl">Your saved theory</span>
             <span className="pinlist">
               {pinned.map((n) => (
                 <span key={n.id} className="fchip pinchip">
@@ -952,11 +952,11 @@ function TestDetail(p: Props & { test: TestRow; now: number; fresh: boolean; onE
               <span className="taskrow" style={{ marginTop: 8 }}>
                 {pinnable.length ? (
                   <select className="field" aria-label="Theory to add" defaultValue="" disabled={pinBusy} onChange={(e) => pinNote(e.target.value, true)}>
-                    <option value="" disabled>Pick {test.subject} theory from the Notebook…</option>
+                    <option value="" disabled>Pick {test.subject} theory…</option>
                     {pinnable.map((n) => <option key={n.id} value={n.id}>{n.title}</option>)}
                   </select>
                 ) : (
-                  <small className="note">No more {test.subject} theory in the Notebook. It fills up as you finish Solve tasks.</small>
+                  <small className="note">No more {test.subject} theory saved. It fills up as you finish Solve tasks.</small>
                 )}
                 <button className="btn ghost sm" type="button" disabled={pinBusy} onClick={() => setPinOpen(false)}>{pinBusy ? "Saving…" : "Cancel"}</button>
               </span>
@@ -1050,7 +1050,7 @@ function TestDetail(p: Props & { test: TestRow; now: number; fresh: boolean; onE
           </div>
           {status && <div className="status"><span className="spin" aria-hidden="true" /><span>{status}</span></div>}
           {err && <div className="msg bad" role="alert">{err}</div>}
-          {loading && !status && <p className="note">Loading from your Notebook…</p>}
+          {loading && !status && <p className="note">Loading from Notion…</p>}
           {k && outNote(k) && !busy && <p className="note">Made {shortDate(outNote(k)!.created)}.</p>}
 
           {view === "theory" ? (

@@ -23,7 +23,6 @@ export const KEYS = {
   buried: "opti-buried", // cards hidden until tomorrow
   cardType: "opti-card-type", // the card type last picked in Add cards
   hint: "opti-card-hint", // the hint style for synonym cards
-  poems: "opti-poems", // poems learned by heart, until Notion answers
   devlog: "opti-devlog", // the Dev log, until Notion answers
   recall: "opti-recall", // each test's last active recall score
   history: "opti-history", // the Solves made lately, for the toolbar's Tasks list

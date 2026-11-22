@@ -1,13 +1,9 @@
-// Notebook titles name the theory, never where it came from ("108 psl., 15, 16").
+// Theory note titles name the theory, never where it came from ("108 psl., 15, 16").
 import { postJson } from "./client";
 import { namesPrompt } from "./prompts";
 
 // One " · " part of a title that is only a reference: "108 psl., 15", "p. 12", "13", "3 tasks: …".
 const REF = /^(\d+\s*(psl\.?|p\.)?[\s,;.\d)a-z]*|p\.\s*\d+.*|\d+\s*tasks?:.*|task from photo)$/i;
-const HAS_REF = /\d+\s*psl\.|\bp\.\s*\d+|^\d+\s*·|^\d+\s+tasks?:/i;
-
-// Whether a title still carries page or exercise numbers.
-export const hasRef = (title: string) => HAS_REF.test(title.trim());
 
 // The title with its page and exercise parts dropped; "" when nothing else is left.
 export const cleanTitle = (title: string) =>

@@ -19,17 +19,17 @@ export interface AddInput {
   text: string;
   kind: MaterialKind;
   note: string; // what to focus on, e.g. "only 24"
-  act: "solve" | "conspect" | "cards" | "theory"; // theory: written into the Notebook
+  act: "solve" | "conspect" | "cards" | "theory"; // theory: saved to Notion as a theory note, for tests
   subject: SubjectCode | null; // null: Claude works out the subject
 }
 
 // The side button's sheet: drop, paste or choose photos (or paste text) of any
 // homework (Solve, Conspect or Flashcards it) or study material (Conspect it, or Add to theory:
-// its theory goes into the Notebook). Opened from the Notebook (theory), Material comes first.
-export default function AddHomework({ subjects, shot = [], theory = false, onSubmit, onClose }: { subjects: Subject[]; shot?: File[]; theory?: boolean; onSubmit: (input: AddInput) => void; onClose: () => void }) {
+// its theory is saved to Notion, ready to pick for a test).
+export default function AddHomework({ subjects, shot = [], onSubmit, onClose }: { subjects: Subject[]; shot?: File[]; onSubmit: (input: AddInput) => void; onClose: () => void }) {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [text, setText] = useState("");
-  const [kind, setKind] = useState<MaterialKind>(theory ? "material" : "homework");
+  const [kind, setKind] = useState<MaterialKind>("homework");
   const [note, setNote] = useState("");
   const [subject, setSubject] = useState<SubjectCode | "">("");
   const [err, setErr] = useState("");
@@ -108,7 +108,7 @@ export default function AddHomework({ subjects, shot = [], theory = false, onSub
           <h1 id="addTitle">Add material</h1>
           <button type="button" className="x" aria-label="Close" onClick={onClose}>×</button>
         </div>
-        <p className="note">{kind === "material" ? "Attach study material: a study book page, your class notes or any text. Claude writes a conspect of it, or adds its theory to your Notebook, named by its topic." : "Give Opti your homework. Claude solves it, writes a conspect or makes flashcards."}</p>
+        <p className="note">{kind === "material" ? "Attach study material: a study book page, your class notes or any text. Claude writes a conspect of it, or saves its theory to Notion, named by its topic, so you can pick it for a test." : "Give Opti your homework. Claude solves it, writes a conspect or makes flashcards."}</p>
 
         <div className="seg" role="group" aria-label="What is it?" style={{ alignSelf: "flex-start" }}>
           {KINDS.map(([k, label]) => (
