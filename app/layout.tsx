@@ -21,8 +21,9 @@ export const viewport: Viewport = {
 };
 
 // MathJax reads this config when its script loads, then tells Prose it is ready.
+// Macros: the Lithuanian tg/ctg names, so \tg works as well as \operatorname{tg}.
 const MATHJAX_CONFIG = `window.MathJax = {
-  tex: { inlineMath: [['$', '$'], ['\\\\(', '\\\\)']], displayMath: [['$$', '$$'], ['\\\\[', '\\\\]']] },
+  tex: { inlineMath: [['$', '$'], ['\\\\(', '\\\\)']], displayMath: [['$$', '$$'], ['\\\\[', '\\\\]']], macros: { tg: '\\\\operatorname{tg}', ctg: '\\\\operatorname{ctg}', arctg: '\\\\operatorname{arctg}', arcctg: '\\\\operatorname{arcctg}' } },
   svg: { fontCache: 'global' },
   startup: { typeset: false, ready() { MathJax.startup.defaultReady(); document.dispatchEvent(new Event('mathjax-ready')); } }
 };`;

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { painter, readStream } from "@/lib/client";
-import Prose from "./Prose";
+import Prose, { Maths } from "./Prose";
 
 // The tutor chat in every Solve: a button in the corner opens a small chat that
 // helps with the exercise on the screen. The tutor only sees that exercise and its
@@ -150,14 +150,14 @@ export default function TutorChat({ subject, lang, chatKey, exercise, solution, 
           <div className="tutorhi">
             <p>Hi! I&apos;m your tutor for this exercise. Ask about anything you don&apos;t get, ask for a hint, or ask for the whole solution.</p>
             <div className="tutorasks">
-              {(asks || ASKS[lang]).map((a) => <button key={a} type="button" className="fchip" disabled={!ready || busy} onClick={() => send(a)}>{a}</button>)}
+              {(asks || ASKS[lang]).map((a) => <button key={a} type="button" className="fchip" disabled={!ready || busy} onClick={() => send(a)}><Maths text={a} /></button>)}
             </div>
             {!ready && <p className="note">Wait until the exercise is read…</p>}
           </div>
         )}
         {msgs.map((m, i) => (
           <div key={i} className={"tutormsg " + (m.role === "user" ? "me" : "ai") + (m.local ? " done" : "")}>
-            {m.role === "user" ? <p>{m.text}</p>
+            {m.role === "user" ? <Prose text={m.text} />
               : m.text ? <Prose text={m.text} />
               : busy && i === msgs.length - 1 ? <span className="tutortyping" aria-label="Writing"><i /><i /><i /></span>
               : null}
