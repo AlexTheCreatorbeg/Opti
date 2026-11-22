@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { refWord, unlinked, type StepWork as Work } from "@/lib/stepWork";
-import Prose from "./Prose";
+import Prose, { Maths } from "./Prose";
 
 // The rules part of the General solution: Teorija, each rule with what it is, when to
 // use it and a mini example. Tapping a rule's number lights up the example's steps that
@@ -16,7 +16,7 @@ export function Rules({ work, on, onPick }: { work: Work; on: string | null; onP
           <li key={t.id} data-rule={t.id} className={"swrule" + (on === t.id ? " on" : "")}>
             <button type="button" className="swnum" aria-pressed={on === t.id} onClick={(e) => onPick(t.id, e.currentTarget)} title="Show the steps that use it">{t.id}</button>
             <div className="swbody">
-              <b>{t.name}</b>
+              <b><Maths text={t.name} /></b>
               <Prose text={t.what} />
               {t.when && <div className="swwhen"><span>Kada naudoti</span><Prose text={t.when} /></div>}
               {t.example && <div className="swex"><span>Pvz.</span><Prose text={t.example} /></div>}

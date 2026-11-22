@@ -3,6 +3,7 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import { useEffect, useRef } from "react";
+import { fixTex } from "@/lib/tex";
 
 interface MathJaxApi {
   startup?: { promise?: Promise<unknown> };
@@ -18,6 +19,7 @@ declare global {
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 // Markdown with LaTeX kept out of marked's hands, then typeset by MathJax.
+// fixTex mends the AI's usual LaTeX slips first (see lib/tex.ts).
 // inline: one line of text, no paragraphs (labels, chips, headings).
 export function renderMath(el: HTMLElement, text: string, inline = false) {
   const maths: string[] = [];
@@ -25,12 +27,7 @@ export function renderMath(el: HTMLElement, text: string, inline = false) {
     maths.push(m);
     return "@@M" + (maths.length - 1) + "@@";
   };
-  const s = String(text)
-    .replace(/\$`([^`]+?)`\$/g, (_m, x) => "$" + x + "$")
-    .replace(/\$\$([\s\S]+?)\$\$/g, keep)
-    .replace(/\\\[([\s\S]+?)\\\]/g, keep)
-    .replace(/\\\(([\s\S]+?)\\\)/g, keep)
-    .replace(/(^|[^\\$])\$([^$\n]+?)\$/g, (_m, pre, x) => pre + keep("$" + x + "$"));
+  const s = fixTex(text, keep, inline);
   const html = DOMPurify.sanitize(inline ? marked.parseInline(s, { async: false }) : marked.parse(s, { breaks: true, async: false }));
   el.innerHTML = html.replace(/@@M(\d+)@@/g, (_m, i) => esc(maths[+i]));
   if (!el.isConnected) return;

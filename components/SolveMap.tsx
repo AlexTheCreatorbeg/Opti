@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isWhole, mapToMd, splitExercise, type MapSlot, type SolveMap as MapData } from "@/lib/solveMap";
 import Prose, { Maths } from "./Prose";
+import { plainTex } from "@/lib/tex";
 import TutorChat from "./TutorChat";
 import MathPicture from "./MathPicture";
 import { Example, Rules, useRulePick } from "./StepWork";
@@ -280,7 +281,7 @@ function MapView({ map, slot, writing, active, sideW, onSideW }: { map: MapData;
       const idea = w?.idea || map.method.idea;
       return (
         <>
-          <p className="eyebrow">{map.method.label}</p>
+          <p className="eyebrow"><Maths text={map.method.label} /></p>
           <h2>General solution</h2>
           {(idea || map.method.formulas.length > 0) && (
             <div className="smhint">
@@ -364,7 +365,7 @@ function MapView({ map, slot, writing, active, sideW, onSideW }: { map: MapData;
                   transform={`translate(${at(n).x},${at(n).y})`}
                   tabIndex={0}
                   role="button"
-                  aria-label={KIND_NAME[n.kind] + ": " + n.label}
+                  aria-label={KIND_NAME[n.kind] + ": " + plainTex(n.label)}
                   aria-pressed={n.key === sel}
                   onPointerDown={(e) => { e.stopPropagation(); down(e, n.key); }}
                   onPointerEnter={(e) => { if (e.pointerType === "mouse") setHover(n.key); }}
