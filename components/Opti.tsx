@@ -1284,21 +1284,12 @@ export default function Opti() {
             ) : null,
           ])}
         </div>
-        {explore ? (
+        {explore && (
           <button className="sidecam" type="button" disabled={!!svc && !svc.notion} onClick={() => newSubject()} title="New topic" aria-label="New topic: something you want to learn">
             <span className="ring">
               <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
             </span>
             <span className="lab">Topic</span>
-          </button>
-        ) : (
-          <button className="sidecam" type="button" disabled={!!scan?.busy} onClick={() => openAdd()} title="Add material" aria-label="Add material: homework, a study book page or text. Solve it, make a conspect or flashcards.">
-            <span className="ring">
-              {scan?.busy && scan.from === "side" ? <span className="spin" aria-hidden="true" /> : (
-                <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
-              )}
-            </span>
-            <span className="lab">{scan?.busy && scan.from === "side" ? "Reading…" : "Add"}</span>
           </button>
         )}
       </nav>
@@ -1377,14 +1368,14 @@ export default function Opti() {
           busy={busy}
           newCards={tab === "home" ? (loadCache() || []).filter((c) => !c.suspended && c.state === "new").length : 0}
           onTab={goTab}
-          onCalendar={(day) => { setTtOpen(false); goTab("timetable"); setCalDay(day); }}
+          onAddHomework={() => openAdd()}
+          adding={!!scan?.busy && scan.from === "side"}
           onOpen={(c) => openSubject(c)}
           onLearn={(c, ask, act) => startFromHome(c, [], act, ask)}
           onAsk={(c, ask) => openSubject(c, ask)}
           onNew={newSubject}
           onShowLast={showLast}
           tests={explore ? [] : (tests || []).filter((t) => inMode(t.subject))}
-          events={explore ? [] : events || []}
           onOpenTest={openTestTab}
         />
       )}
