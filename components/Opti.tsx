@@ -10,7 +10,7 @@ import { cleanDiagram } from "@/lib/mathDiagram";
 import { PHYS_SECTIONS, chunkParts, cleanPhys, joinSections, cleanPhysSlots, cleanSplit, physSlotsToMd, wholePhys, type PhysExercise, type PhysSlot } from "@/lib/physSolve";
 import { loadCache } from "@/lib/cardSync";
 import { KEYS, lsGet, lsSet, newId } from "@/lib/storage";
-import { loadDefaultLayout, loadSpeed, sameLayout, saveDefaultLayout, saveSpeed, type Layout, type Speed } from "@/lib/layout";
+import { DEFAULT_LAYOUT, loadSpeed, sameLayout, saveSpeed, type Layout, type Speed } from "@/lib/layout";
 import { PART_HEAD, PART_KEYS, joinParts, partLabel, splitSolve, type PartKey } from "@/lib/solveParts";
 import { ACT_NAME, FEATURES, MODES, SUBJECTS, TITLES, featureInfo, findSubject, modeInfo, subjectByCode, subjectColor, subjectMode, type Act, type Feature, type Mode, type Subject, type SubjectCode } from "@/lib/subjects";
 import { clock, dayKey } from "@/lib/time";
@@ -255,8 +255,7 @@ export default function Opti() {
   const [pin, setPin] = useState<Pin | null>(init.pin); // exercise pinned on screen
   const [runNo, setRunNo] = useState(0); // a new answer starts the Solve workspace fresh
   const [wsOpen, setWsOpen] = useState(false); // the Solve workspace
-  const [defLayout, setDefLayout] = useState<Layout>(loadDefaultLayout); // Settings' default layout
-  const [layout, setLayout] = useState<Layout>(defLayout); // this solution's layout
+  const [layout, setLayout] = useState<Layout>(DEFAULT_LAYOUT); // this solution's layout
   const [speed, setSpeed] = useState<Speed>(loadSpeed);
   const closeWs = useCallback(() => setWsOpen(false), []);
   const closeEng = useCallback(() => setEngOpen(null), []);
@@ -542,7 +541,7 @@ export default function Opti() {
   // parts are written by separate requests at the same time, each into its own block;
   // Thorough writes one answer, part by part.
   async function runSolve(s: Subject, o: { known: string; partPrompt: (k: PartKey) => string; wholePrompt: string; media: object; title: string; label: string; taskId: string | null }) {
-    setLayout(defLayout); // every new solution opens in the default layout
+    setLayout(DEFAULT_LAYOUT); // every new solution opens in Opti's default layout
     setWsOpen(true);
     let text: string | null;
     if (speed === "thorough") {
@@ -1735,10 +1734,9 @@ export default function Opti() {
             tnote={res.tnote}
             label={(k) => partLabel(k, rs?.kind || "general", rs ? subjectMode(rs) : mode)}
             layout={layout}
-            isDefault={sameLayout(layout, defLayout)}
+            isDefault={sameLayout(layout, DEFAULT_LAYOUT)}
             onLayout={setLayout}
-            onSaveDefault={() => { setDefLayout(layout); saveDefaultLayout(layout); }}
-            onResetLayout={() => setLayout(defLayout)}
+            onResetLayout={() => setLayout(DEFAULT_LAYOUT)}
             onPin={(md) => movePin(newPin(pinTitle(res), md, pin), true)}
             onCopy={copy}
             copyLbl={copyLbl}
@@ -1813,8 +1811,6 @@ export default function Opti() {
       )}
       {tab === "settings" && (
         <Settings
-          layout={defLayout}
-          onLayout={(l) => { setDefLayout(l); saveDefaultLayout(l); setLayout(l); }}
           speed={speed}
           onSpeed={(v) => { setSpeed(v); saveSpeed(v); }}
           goalMin={goalMin}

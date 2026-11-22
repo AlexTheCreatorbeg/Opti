@@ -1,26 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { DEFAULT_LAYOUT, SPEEDS, sameLayout, type Layout, type Speed } from "@/lib/layout";
-import type { PartKey } from "@/lib/solveParts";
+import { SPEEDS, type Speed } from "@/lib/layout";
 import type { Day } from "@/lib/timetable";
-import { Board, TemplatePicker } from "./SolveWorkspace";
 import Timetable from "./Timetable";
 import { useArmed } from "./useArmed";
-
-const LABEL: Record<PartKey, string> = { exercise: "Exercise", formulas: "Key formulas", practice: "Practice", solution: "Full solution" };
-const SAMPLE: Record<PartKey, string> = {
-  exercise: "The task, as written in your textbook.",
-  formulas: "The formulas and rules the task needs.",
-  practice: "Easier tasks to warm up, with answers.",
-  solution: "The solution, step by step, with a check.",
-};
 
 export interface WipeCounts { tasks: number; notes: number; subjects: number }
 
 export default function Settings(props: {
-  layout: Layout;
-  onLayout: (l: Layout) => void;
   speed: Speed;
   onSpeed: (s: Speed) => void;
   goalMin: number | null;
@@ -74,22 +62,6 @@ export default function Settings(props: {
       </div>
 
       <div className="card">
-        <div className="outhead">
-          <div>
-            <h2>Solution layout</h2>
-            <p className="note">How Solve and Learn open. Pick a layout, then drag the blocks (or use the arrows) to put each part where you want it.</p>
-          </div>
-          {!sameLayout(props.layout, DEFAULT_LAYOUT) && <button className="linkbtn" type="button" onClick={() => props.onLayout(DEFAULT_LAYOUT)}>Back to Opti&apos;s default</button>}
-        </div>
-        <TemplatePicker value={props.layout.template} onPick={(t) => props.onLayout({ ...props.layout, template: t })} />
-        <Board layout={props.layout} onLayout={props.onLayout} label={(k) => LABEL[k]} body={(k) => <p className="note">{SAMPLE[k]}</p>} compact />
-      </div>
-
-      <div className="card">
-        <div>
-          <h2>Answer speed</h2>
-          <p className="note">Faster settings write all the parts at the same time, so each block fills in on its own. The exercise from Notion shows at once either way.</p>
-        </div>
         <div className="kinds speeds" role="radiogroup" aria-label="Answer speed">
           {SPEEDS.map((s) => (
             <label key={s.key} className={"kindopt" + (props.speed === s.key ? " on" : "")}>
@@ -98,7 +70,6 @@ export default function Settings(props: {
             </label>
           ))}
         </div>
-        <p className="note">Fastest and Fast make three requests to Claude at once, so one solution can cost a bit more than Thorough.</p>
       </div>
 
       <div className="card">
