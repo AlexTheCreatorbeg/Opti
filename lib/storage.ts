@@ -26,6 +26,7 @@ export const KEYS = {
   poems: "opti-poems", // poems learned by heart, until Notion answers
   devlog: "opti-devlog", // the Dev log, until Notion answers
   recall: "opti-recall", // each test's last active recall score
+  history: "opti-history", // the Solves made lately, for the toolbar's Tasks list
 } as const;
 
 export function lsGet<T>(k: string, d: T): T {
