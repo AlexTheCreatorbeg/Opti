@@ -473,118 +473,6 @@ export function extractTheory(text: string) {
   return md.length > 20 ? md : "";
 }
 
-// ---------- Tests (atsiskaitymai): revising what a test covers ----------
-// A test is built from the theory the student picks in the Notebook and the photos they add
-// (teacher's topic list, textbook pages, class notes). Older tests also have homework tasks.
-
-// The homework of one subject, grouped into the topics a test could cover.
-export function topicsPrompt(s: Subject, lines: string) {
-  return `These are a Lithuanian high-school student's ${s.name} homework exercises, oldest first, numbered (textbook page, exercise number and a short name).
-Group them into the topics of the course, the way a teacher would name the topics of a test: 3–12 topics, each a short name of 2–5 words in ${s.lang === "en" ? "English" : "Lithuanian"} (e.g. "Kvadratinės lygtys", "Vektoriai"). Exercises on nearby pages usually share a topic.
-Put every exercise in exactly one topic, using its number in "items". Order the topics as the course goes (by page).
-Reply with only JSON: {"topics": [{"name": string, "items": [number]}]}
-
-${lines.slice(0, 20000)}`;
-}
-
-export interface TestMaterial {
-  name: string; // the test's name
-  topics: string[];
-  theory: string; // the Notebook theory picked for the test, as Markdown
-  photos: number; // photos added to the test, sent with the prompt
-  tasks: string; // homework tasks as Markdown (older tests only)
-  notes: string; // notes linked to that homework as Markdown (older tests only)
-  weak: string[]; // homework not finished yet
-}
-
-const isMaths = (s: Subject) => s.kind === "calc" || s.kind === "phys" || s.kind === "eco";
-const isLang = (s: Subject) => s.kind === "lang" || s.kind === "eng" || s.kind === "lt";
-
-// The headings of a review; the Tests tab finds the sheet by them.
-export function reviewHeads(s: Subject) {
-  const en = s.lang === "en";
-  const maths = isMaths(s), lang = isLang(s);
-  return en
-    ? { need: "What you need to know", theory: "Theory", key: maths ? "Formulas" : lang ? "Rules" : "Key facts", how: maths ? "How to solve" : "How to answer", mistakes: "Common mistakes", sheet: maths ? "Formula sheet" : "Quick summary", ans: "Answers" }
-    : { need: "Ką reikia mokėti", theory: "Teorija", key: maths ? "Formulės" : lang ? "Taisyklės" : "Svarbiausi faktai", how: maths ? "Kaip spręsti" : "Kaip atsakyti", mistakes: "Dažnos klaidos", sheet: maths ? "Formulių lapas" : "Trumpas konspektas", ans: "Atsakymai" };
-}
-
-function testBlock(s: Subject, m: TestMaterial) {
-  const weak = m.weak.length ? `\n\nThe student has NOT finished these homework tasks yet, so their topics need the most care: ${m.weak.slice(0, 20).join("; ")}.` : "";
-  const photos = m.photos ? `\n\nThe ${m.photos === 1 ? "photo" : `${m.photos} photos`} above ${m.photos === 1 ? "is" : "are"} extra material the student added for this test (e.g. the teacher's list of topics, textbook pages, class notes, past tests). Read ${m.photos === 1 ? "it" : "them"} carefully: what the teacher says the test covers decides what goes in.` : "";
-  return `\n\nThe test: "${m.name}" in ${s.name}${m.topics.length ? `, covering these topics: ${m.topics.join("; ")}` : ""}.${weak}${photos}${m.theory.trim() ? `
-The theory the student picked from their Notebook for this test (Markdown; each note starts with "##"; inline maths is $...$). Keep their notation and methods:
-<theory>
-${m.theory.slice(0, 40000)}
-</theory>` : ""}${m.tasks.trim() ? `
-The homework the student did for these topics (each task starts with "##"):
-<homework>
-${m.tasks.slice(0, 30000)}
-</homework>` : ""}${m.notes.trim() ? `
-Notes the student saved while doing this homework:
-<notes>
-${m.notes.slice(0, 20000)}
-</notes>` : ""}`;
-}
-
-const testWho = (s: Subject) =>
-  `You prepare a Lithuanian high-school student for a ${s.name} test (atsiskaitymas). Write ALWAYS in ${s.lang === "en" ? "English" : "Lithuanian"}.
-${isMaths(s) ? LATEX : "If a formula or calculation comes up, write it in LaTeX: $...$ inline, $$...$$ on its own line."}`;
-
-// The review: all the essential information and methods of the test, topic by topic, then one sheet.
-export function reviewPrompt(s: Subject, m: TestMaterial, n: string) {
-  const H = reviewHeads(s);
-  const maths = isMaths(s);
-  return `${testWho(s)}
-
-Write the review for this test from the material below: all the essential information and methods the student must know, nothing they don't. Use exactly this Markdown structure:
-# ${m.name}
-## ${H.need}
-A checklist: one "- [ ] " line per skill the test checks (e.g. "- [ ] Išspręsti kvadratinę lygtį per diskriminantą").
-Then one "## " section per topic, in course order, named after the topic, each with:
-### ${H.theory}
-The essential definitions, rules and properties, each explained simply in one or two lines; **bold** each term.
-### ${H.key}
-${maths ? "EVERY formula of the topic, each on its own line as $$...$$, then one line: what each letter means (with units where relevant) and when to use it." : "Every rule, fact, date or structure to remember, one per bullet, each with a short example."}
-### ${H.how}
-${maths ? "The method for each type of task as short numbered steps (how to recognise the type, then what to do), then one short worked example with new numbers." : "How to answer each type of task as short numbered steps, then one short model answer."}
-### ${H.mistakes}
-2–4 bullets: the mistakes students make most often on this topic.
-After all topics:
-## ${H.sheet}
-${maths ? "Every formula from all topics again, grouped under **bold** topic names, one $$...$$ per line with a few words each: a cheat sheet to read the evening before." : "The most important rules and facts from all topics, grouped under **bold** topic names, one short bullet each: a page to read the evening before."}
-Rules: copy formulas and facts faithfully from the material, and add the standard theory of these topics that it relies on; never invent topics the material doesn't touch. Short sentences, no intro or outro text. Markdown only, no HTML.${subjectNote(s)}${testBlock(s, m)}${noteLine(n)}`;
-}
-
-// After the review: a test to prepare with. Active recall first, then exercises like the real test.
-export function selfTestPrompt(s: Subject, m: TestMaterial, review: string, n: string) {
-  const maths = isMaths(s);
-  return `${testWho(s)}
-
-The student has read the review below. Now make the test they prepare with: first active recall, then practice exercises.
-"recall": 12–20 active recall questions covering every topic of the review. The student answers each from memory before seeing the answer, so ask for something to produce, never yes/no: ${maths ? "write a formula, say what a letter means, say when a formula or method is used, list the steps of a method, define a term, spot a common mistake" : "define a term, state a rule, give an example, explain why, list the steps of how to answer, recall a key fact"}. "q": one short question on one line. "a": the short correct answer (one to three lines).
-"exercises": 5–8 practice exercises like the real test, from easy to harder, covering every topic at least once, with new ${maths ? "numbers" : "content"} (never copied from the material). "task": the full task as the student sees it, with sub-parts a), b) where a real test would have them. "points": its points on the test. "solution": the full short solution${maths ? " with the key steps, the final answer boxed as $\\boxed{...}$" : " or a model answer"}, and which method of the review it uses.
-${maths ? "This is JSON, so every LaTeX backslash must be doubled: \"$\\\\frac{a}{b}$\". " : ""}Markdown inside the strings is fine, no HTML.${subjectNote(s)}
-
-<review>
-${review.slice(0, 40000)}
-</review>${testBlock(s, { ...m, photos: 0, tasks: "", notes: "", theory: review.trim() ? "" : m.theory })}${noteLine(n)}`;
-}
-
-export function testCardsPrompt(s: Subject, m: TestMaterial) {
-  return `${testWho(s)}
-
-Make flashcards for spaced-repetition review before this test: 15–30 cards covering every topic: the definitions, every ${isMaths(s) ? "formula (ask what it is or when to use it)" : "rule and key fact"} and the methods of the homework below. One idea per card; short questions; answers of one or two lines. All maths in LaTeX: $...$ inline, $$...$$ for a formula on its own.
-Reply with only JSON: {"title": string, "cards": [{"q": string, "a": string}]}${subjectNote(s)}${testBlock(s, m)}`;
-}
-
-// One "## " section of a Markdown answer by its heading, or "" when it isn't there.
-export function sectionOf(md: string, heading: string) {
-  const esc = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const m = md.match(new RegExp(`^##[ \\t]+${esc}[ \\t]*$([\\s\\S]*?)(?=^##[ \\t]|(?![\\s\\S]))`, "m"));
-  return m ? m[1].trim() : "";
-}
-
 // ---------- Flashcards tab: cards for a deck from a topic or pasted notes ----------
 
 export function deckCardsPrompt(topic: string, lang: "lt" | "en", count: number) {
@@ -647,49 +535,10 @@ ${input.slice(0, 20000) || "(see the photos)"}
 </material>`;
 }
 
-// ---------- Notebook: theory notes ----------
+// ---------- Names for saved notes ----------
 
 // How a theory note is named: the topic only, never where it came from.
 const NAME_RULE = `2–6 words naming the theory topic, the way a textbook chapter would (e.g. "Aritmetinė progresija", "Niutono dėsniai", "Present Perfect"). Never page numbers, exercise numbers, "psl.", "uždavinys" or the word "theory".`;
-
-// Theory from material added on the Notebook tab (photos and/or text) as one clean note.
-export function theoryPrompt(s: Subject, text: string, focus: string, photos: number) {
-  const en = s.lang === "en" || s.kind === "eng";
-  const maths = s.kind === "calc" || s.kind === "phys" || s.kind === "eco";
-  const where = photos && text.trim() ? "in the photo(s) above and the text below" : photos ? "in the photo(s) above" : "below";
-  return `A Lithuanian high-school student studying ${s.name} gave you study material ${where}. Turn the theory in it into one clean Notebook note to learn from. Write in ${en ? "English" : "Lithuanian"}.
-Keep only the theory: definitions, rules, ${maths ? "formulas and their conditions, " : ""}key facts and methods, each with a short explanation and, where it helps, one short example. Copy facts faithfully from the material; don't add topics it doesn't cover. Leave out the exercises themselves and their answers.
-"md": the note in Markdown: "## " headings for the parts, short bullet points, ${maths ? `ALL maths in LaTeX ($...$ inline, $$...$$ on its own line), ` : ""}no HTML, no title line at the top.
-"title": ${NAME_RULE}${focus ? `\n\nThe student's instruction: ${focus}` : ""}
-Reply with only JSON: {"title": string, "md": string}${text.trim() ? `\n\n<material>\n${text.slice(0, 30000)}\n</material>` : ""}`;
-}
-
-// The conspect written by itself when a Solve is finished: only what is worth keeping to
-// learn from (formulas, theory, the essential method), never the exercise or its numbers.
-export function solveTheoryPrompt(s: Subject, task: string, solution: string, have: string[]) {
-  const en = s.lang === "en" || s.kind === "eng";
-  const maths = isMaths(s);
-  const taken = have.length ? `\n\nThe student's ${s.code} Notebook already has notes named: ${have.slice(0, 80).map((t) => `"${t}"`).join(", ")}. If this theory is one of those topics, name it more precisely (e.g. "Kvadratinės lygtys: Vieto teorema") so the names stay different.` : "";
-  return `A Lithuanian high-school student just finished this ${s.name} exercise with the solution below. Write the conspect of it for their Notebook: the theory to learn from, so next time they can solve this kind of task alone. Write in ${en ? "English" : "Lithuanian"}.
-"md": ONLY these three parts, as "## " headings in this order, short and clean:
-## ${en ? "Formulas" : "Formulės"}
-${maths ? "Every formula and rule used, each on its own line as $$...$$, then one line: what each letter means (units where relevant) and when it applies." : "Every rule, definition or key fact used, one bullet each, with a tiny example."}
-## ${en ? "Theory" : "Teorija"}
-The definitions and ideas behind them, each explained simply in one or two lines; **bold** each term.
-## ${en ? "Method" : "Metodas"}
-The essential method for this TYPE of task as short numbered steps (how to recognise it, what to do first, then…), general, not tied to this exercise's numbers. Then at most 2 bullets: the mistakes to watch for.
-Leave out: the exercise text, its numbers and answer, the worked solution, page or exercise numbers, greetings. ${maths ? "ALL maths in LaTeX ($...$ inline, $$...$$ on its own line). " : ""}Markdown only, no HTML, no title line at the top.
-"title": ${NAME_RULE}${taken}
-Reply with only JSON: {"title": string, "md": string}${subjectNote(s)}
-
-<exercise>
-${task.slice(0, 4000)}
-</exercise>
-
-<solution>
-${solution.slice(0, 30000)}
-</solution>`;
-}
 
 // Names for Notebook notes from what they say, one per note, in the order given.
 export function namesPrompt(notes: { subject: string; md: string }[], lang: "lt" | "en") {

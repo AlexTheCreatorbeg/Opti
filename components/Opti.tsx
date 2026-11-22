@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CLAUDE_COPY, UiError, claudeErr, getJson, postJson, readStream } from "@/lib/client";
+import { CLAUDE_COPY, UiError, claudeErr, getJson, readStream } from "@/lib/client";
 import { photoError, readPhoto } from "@/lib/photos";
-import { cardsPrompt, physPartPrompt, physSectionLine, physSolvePrompt, physSplitPrompt, conspectPrompt, exploreCardsPrompt, exploreConspectPrompt, learnPartPrompt, learnPrompt, materialLine, photoLine, solveMapPrompt, solvePartPrompt, stepWorkPrompt, mathDiagramPrompt, solvePrompt, solveTheoryPrompt, type MaterialKind } from "@/lib/prompts";
+import { cardsPrompt, physPartPrompt, physSectionLine, physSolvePrompt, physSplitPrompt, conspectPrompt, exploreCardsPrompt, exploreConspectPrompt, learnPartPrompt, learnPrompt, materialLine, photoLine, solveMapPrompt, solvePartPrompt, stepWorkPrompt, mathDiagramPrompt, solvePrompt, type MaterialKind } from "@/lib/prompts";
 import { cleanMap, cleanSlots, mapsToMd, splitExercise, type MapSlot } from "@/lib/solveMap";
 import { cleanWork } from "@/lib/stepWork";
 import { cleanDiagram } from "@/lib/mathDiagram";
@@ -16,8 +16,8 @@ import { ACT_NAME, FEATURES, MODES, SUBJECTS, TITLES, featureInfo, findSubject, 
 import { clock, dayKey } from "@/lib/time";
 import { cleanTT, type Day } from "@/lib/timetable";
 import { daysUntil as daysUntilOf, isUpcoming, whenText } from "@/lib/tests";
-import { cleanTitle, nameNotes } from "@/lib/notebook";
-import { THEORY_KINDS, elapsed, type Active, type Card, type Note, type NoteRow, type Offer, type Photo, type SavedResult, type Session, type TaskRow, type TaskStatus, type TestRow, type EventRow, type FoundExercise, type VocabWord } from "@/lib/types";
+import { nameNotes } from "@/lib/notebook";
+import { elapsed, type Active, type Card, type Note, type NoteRow, type Offer, type Photo, type SavedResult, type Session, type TaskRow, type TaskStatus, type TestRow, type EventRow, type FoundExercise, type VocabWord } from "@/lib/types";
 import AddHomework, { type AddInput } from "./AddHomework";
 import BottomBar from "./BottomBar";
 import { SaveToDeck } from "./CardSheets";
@@ -31,9 +31,6 @@ import PhotoTasks, { type PhotoPick } from "./PhotoTasks";
 import PinnedExercise, { fitPin, newPin, type Pin } from "./PinnedExercise";
 import Prose from "./Prose";
 import Settings from "./Settings";
-import Revise, { type RevView } from "./Revise";
-import Tests from "./Tests";
-import TheorySheet from "./TheorySheet";
 import PhysSolve from "./PhysSolve";
 import SolveMap from "./SolveMap";
 import SolveWorkspace from "./SolveWorkspace";
@@ -47,7 +44,7 @@ import Logo from "./Logo";
 const noteLang = (s: Subject): "lt" | "en" => (s.lang === "en" || s.kind === "eng" ? "en" : "lt");
 
 type Tab = "home" | "subjects" | "revise" | "stats" | "timetable" | "settings";
-// The rail's tabs. Explore has no timetable or tests (Revise is just flashcards there), and calls its subjects topics.
+// The rail's tabs. Explore has no timetable, and calls its subjects topics. Revise is the flashcards.
 const tabsFor = (mode: Mode): [Tab, string, string][] => [
   ["home", "tabHome", "Dashboard"],
   ["subjects", "tabSubjects", modeInfo(mode).things],
@@ -66,7 +63,7 @@ const TAB_ICON: Record<Tab, React.ReactNode> = {
   home: <><path d="M3.5 17a8.5 8.5 0 1 1 17 0" /><path d="M12 17l4.5-5" /><circle cx="12" cy="17" r="1.4" /><path d="M6 12.5l1.2.7M12 6.5V8M18 12.5l-1.2.7" /></>,
   // four tiles: one per subject
   subjects: <><rect x="3.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.8" /></>,
-  // two cards, one behind the other, the front one ticked: tests and their flashcards
+  // two cards, one behind the other, the front one ticked: flashcards to revise
   revise: <><rect x="7.5" y="3.5" width="13" height="15" rx="2" /><path d="M16.5 20.5H6A2.5 2.5 0 0 1 3.5 18V7.5" /><path d="m11 11 2 2 4-4.5" /></>,
   // a rising chart: study time and finished work
   stats: <><path d="M4 20h16" /><path d="M6.5 16.5v-4M11 16.5V9M15.5 16.5v-6M20 16.5V5.5" /></>,
@@ -74,14 +71,6 @@ const TAB_ICON: Record<Tab, React.ReactNode> = {
   timetable: <><rect x="3.5" y="5" width="17" height="15.5" rx="2" /><path d="M3.5 10h17M8 3v4M16 3v4M7.5 14h2M11 14h2M14.5 14h2M7.5 17h2M11 17h2" /></>,
 };
 const HASH: Record<string, Tab> = { "#settings": "settings", "#home": "home", "#dashboard": "home", "#subjects": "subjects", "#timetable": "timetable", "#homework": "stats", "#progress": "stats", "#revise": "revise", "#tests": "revise", "#flashcards": "revise", "#cards": "revise" };
-// The Revise tab's parts, shown under it on the rail.
-const REV_SUBS: [RevView, string, React.ReactNode][] = [
-  // a clipboard with a tick: tests
-  ["tests", "Tests", <><rect x="5" y="4.5" width="14" height="16" rx="2.2" /><path d="M9 4.5V3.5h6v1M9 13l2.2 2.2L15.5 11" /></>],
-  // two cards fanned out: flashcards
-  ["cards", "Flashcards", <><rect x="8" y="6" width="12" height="14" rx="2" /><path d="M16 6V5a1.5 1.5 0 0 0-1.5-1.5H5.5A1.5 1.5 0 0 0 4 5v11a1.5 1.5 0 0 0 1.5 1.5H8" /><path d="M11.5 11.5h5M11.5 14.5h3.5" /></>],
-];
-const HASH_REV: Record<string, RevView> = { "#tests": "tests", "#flashcards": "cards", "#cards": "cards" };
 
 const SETUP_MSG = "Opti needs its keys. Add ANTHROPIC_API_KEY and NOTION_TOKEN to .env.local (see .env.example), then restart the dev server.";
 const MATERIAL_LABEL: Record<MaterialKind, string> = { homework: "Homework from photo", material: "Study material" };
@@ -207,7 +196,6 @@ function loadInitial() {
   const res: Result | null = restore ? fromSaved(restore) : null;
   return {
     tab: HASH[location.hash] || ("home" as Tab),
-    rev: HASH_REV[location.hash] || ("tests" as RevView),
     mode: (lsGet<string>(KEYS.mode, "school") === "explore" ? "explore" : "school") as Mode,
     sessions: lsGet<Session[]>(KEYS.sessions, []),
     goalMin: lsGet<number | null>(KEYS.goal, null),
@@ -216,7 +204,6 @@ function loadInitial() {
     active,
     saved,
     res,
-    lastSolve: restore && restore.act === "solve" && restore.text ? { subject: restore.subject, task: restore.task, taskId: active?.taskId || null, text: restore.text } : null,
   };
 }
 
@@ -229,9 +216,6 @@ export default function Opti() {
   const [tasksErr, setTasksErr] = useState("");
   const [notes, setNotes] = useState<NoteRow[] | null>(null);
   const [tests, setTests] = useState<TestRow[] | null>(null);
-  const [testsErr, setTestsErr] = useState("");
-  const [openTest, setOpenTest] = useState<string | null>(null); // the test open on the Revise tab
-  const [revView, setRevView] = useState<RevView>(init.rev); // Tests or Flashcards on the Revise tab
   const [deckStart, setDeckStart] = useState<{ deck: string; study: boolean } | null>(null); // a deck Flashcards opens on
   const [events, setEvents] = useState<EventRow[] | null>(null); // school events on the Calendar tab
   const [eventsErr, setEventsErr] = useState("");
@@ -275,7 +259,6 @@ export default function Opti() {
   const activeRef = useRef<Active | null>(init.active);
   const savedRef = useRef<SavedResult | null>(init.saved);
   const [history, setHistory] = useState<SavedResult[]>(() => loadHistory(init.saved));
-  const lastSolve = useRef<{ subject: SubjectCode; task: string; taskId: string | null; text: string } | null>(init.lastSolve);
   const ctlRef = useRef<AbortController | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
@@ -283,7 +266,6 @@ export default function Opti() {
   const attachRef = useRef<HTMLInputElement>(null);
   const scanRef = useRef<HTMLInputElement>(null);
   const [adding, setAdding] = useState(false); // the Add material sheet
-  const [theoryIn, setTheoryIn] = useState<AddInput | null>(null); // material on its way to Notion as a theory note
   const [custom, setCustom] = useState<Subject[]>(() => lsGet<Subject[]>(KEYS.subjects, [])); // the student's own subjects
   const [editing, setEditing] = useState<Subject | "new" | null>(null); // the subject editor
   const [newName, setNewName] = useState(""); // a name suggested for a new topic
@@ -327,22 +309,21 @@ export default function Opti() {
     const keep = current && findSubject(subjects, current) && subjectMode(findSubject(subjects, current)!) === m;
     if (!keep) { setCurrent(null); setTaskSel([]); setPhotos([]); setNote(""); }
   }
-  // Opens a tab. "tests" and "cards" are the parts of the Revise tab.
-  function goTab(t: Tab | RevView) {
+  // Opens a tab. "cards" is the Revise tab (flashcards).
+  function goTab(t: Tab | "cards") {
     setDeckStart(null);
     setCalDay(null);
-    if (t === "tests" || t === "cards") { setRevView(t); setTab("revise"); }
-    else setTab(t);
+    setTab(t === "cards" ? "revise" : t);
   }
-  function openTestTab(id: string) {
-    setOpenTest(id);
-    goTab("tests");
-  }
-  // A test's deck, studied in Flashcards.
+  // A deck studied in Flashcards (English vocabulary).
   function studyDeck(deck: string) {
     setDeckStart({ deck, study: true });
-    setRevView("cards");
     setTab("revise");
+  }
+  // A test day on the calendar.
+  function openTestDay(t: TestRow) {
+    goTab("timetable");
+    if (t.date) setCalDay(t.date);
   }
   const movePin = useCallback((p: Pin, save: boolean) => { setPin(p); if (save) lsSet(KEYS.pinned, p); }, []);
   const unpin = useCallback(() => { setPin(null); lsSet(KEYS.pinned, null); }, []);
@@ -384,9 +365,7 @@ export default function Opti() {
     try {
       const j = await getJson("/api/tests");
       setTests(j.tests as TestRow[]);
-      setTestsErr("");
-    } catch (e) {
-      setTestsErr((e as Error).message);
+    } catch {
       setTests((t) => t ?? []);
     }
   }, []);
@@ -424,7 +403,6 @@ export default function Opti() {
     setCurrent(r.subject);
     setNote("");
     if (r.cards?.length) { setCi(0); setShowAns(false); }
-    if (r.act === "solve" && r.text) lastSolve.current = { subject: r.subject, task: r.task, taskId: activeRef.current?.taskId || null, text: r.text };
     setRes(fromSaved(r));
     setRunNo((n) => n + 1);
     if (scroll) scrollTo(resultRef.current, "start");
@@ -570,7 +548,6 @@ export default function Opti() {
     }
     if (text == null) return;
     saveResult({ subject: s.code, act: "solve", task: o.label, title: o.title, text, cards: null });
-    lastSolve.current = { subject: s.code, task: o.label, taskId: o.taskId, text };
   }
 
   // Maths Solve: Claude answers with a Solve Map (JSON), drawn as a graph: one map per
@@ -638,7 +615,6 @@ export default function Opti() {
     const title = many ? o.title : o.title + " · " + done[0].map!.title;
     patch({ text, title });
     saveResult({ subject: s.code, act: "solve", task: o.label, title, text, cards: null, map: done });
-    lastSolve.current = { subject: s.code, task: o.label, taskId: o.taskId, text };
   }
 
   // Physics Solve: Claude answers with a textbook-style solution (JSON) and a diagram.
@@ -723,7 +699,6 @@ export default function Opti() {
     const title = slots.length > 1 ? o.title : o.title + " · " + done[0].sol!.title;
     patch({ text, title });
     saveResult({ subject: s.code, act: "solve", task: o.label, title, text, cards: null, phys: done });
-    lastSolve.current = { subject: s.code, task: o.label, taskId: o.taskId, text };
   }
 
   // Turns the word list into flashcards on the spot (no second Claude call).
@@ -953,9 +928,6 @@ export default function Opti() {
       if (!code || !byCode(code)) return setScan({ from: "side", subject: null, busy: false, text: "Opti couldn't tell the subject. Open Add again and pick one.", bad: true });
       setScan(null);
     }
-    // Theory: Claude writes it and the student checks it before it is saved to Notion,
-    // ready to pick for a test.
-    if (input.act === "theory") return setTheoryIn({ ...input, subject: code });
     setTab("subjects");
     setCurrent(code);
     setPhotos(input.photos);
@@ -1063,50 +1035,6 @@ export default function Opti() {
           setTasksErr("Couldn't update a task's status in Notion. Change it there by hand."),
         );
     }
-    const ls = lastSolve.current;
-    if (status === "done" && a.act === "solve" && ls && ls.subject === a.subject) {
-      const s = byCode(a.subject);
-      if (s) void autoTheory(s, ls);
-    }
-  }
-
-  // Pressing Finished on a Solve writes its conspect straight into the Notebook: only the
-  // formulas, the theory and the essential method, named by the theory. Nothing to accept.
-  const retryTheory = useRef<(() => void) | null>(null);
-  async function autoTheory(s: Subject, ls: { subject: SubjectCode; task: string; taskId: string | null; text: string }) {
-    if (ls.taskId && notes?.some((x) => x.taskId === ls.taskId && THEORY_KINDS.includes(x.kind))) return;
-    retryTheory.current = () => void autoTheory(s, ls);
-    const note = { subject: s.code, kind: "theory" as const, title: "", taskId: ls.taskId };
-    setOffer({ note, text: "Saving the theory of this exercise to Notion…", state: "saving" });
-    try {
-      const have = (notes || []).filter((x) => x.subject === s.code && THEORY_KINDS.includes(x.kind)).map((x) => x.title);
-      const j = await postJson("/api/claude/json", { kind: "theory", prompt: solveTheoryPrompt(s, ls.task, ls.text, have) });
-      const md = String(j.data?.md || "").trim();
-      if (!md) throw new UiError("Claude found no theory in this solution.");
-      const title = (String(j.data?.title || "").replace(/\s+/g, " ").trim() || cleanTitle(ls.task) || ls.task).slice(0, 120);
-      const saved = await postJson("/api/notes", { ...note, title, md });
-      setNotes((cur) => [saved.note as NoteRow, ...(cur || [])]);
-      retryTheory.current = null;
-      setOffer({ note: { ...note, title, md }, text: `Saved "${title}" to Notion: formulas, theory and the method. Pick it for a test on Revise.`, state: "saved" });
-    } catch (e) {
-      setOffer({ note, text: (e instanceof UiError ? e.message + " " : "") + "The theory wasn't saved to Notion.", state: "failed" });
-    }
-  }
-
-  // Revise tab: studying for a test times it like any task.
-  function studyFor(t: TestRow) {
-    const s = byCode(t.subject);
-    if (!s) return "This test's subject is gone.";
-    return startTimer(s, "review", t.name, t.taskIds, t.id) || "";
-  }
-  // Revise tab: the unfinished tasks of a test, ticked on the Subjects tab, ready for Solve.
-  function openTasks(code: SubjectCode, ids: string[]) {
-    setTab("subjects");
-    if (code !== current) { setPhotos([]); setPhotoErr(""); }
-    setCurrent(code);
-    setTaskSel(ids.slice(0, MAX_TICK));
-    setNote("");
-    scrollTo(panelRef.current, "start");
   }
 
   function showTask() {
@@ -1128,7 +1056,6 @@ export default function Opti() {
 
   async function acceptOffer() {
     if (!offer || offer.state === "saving" || offer.state === "saved") return;
-    if (offer.state === "failed" && retryTheory.current && offer.note.kind === "theory" && !offer.note.md) return retryTheory.current();
     const o = offer.note;
     setOffer({ ...offer, state: "saving", text: "Saving to Notion…" });
     try {
@@ -1183,7 +1110,6 @@ export default function Opti() {
     const j = await getJson("/api/wipe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: "DELETE" }) });
     const r = j.removed as { tasks: number; notes: number; subjects: number; tests?: number; events?: number };
     setTaskSel([]);
-    setOpenTest(null);
     await Promise.all([loadTasks(), loadNotes(), loadSubjects(), loadTests(), loadEvents()]);
     const words = `Moved ${r.tasks} ${r.tasks === 1 ? "task" : "tasks"}, ${r.notes} ${r.notes === 1 ? "note" : "notes"}, ${r.subjects} own ${r.subjects === 1 ? "subject" : "subjects"}, ${r.tests || 0} ${r.tests === 1 ? "test" : "tests"} and ${r.events || 0} ${r.events === 1 ? "event" : "events"} to Notion's trash. You can restore them there for 30 days.`;
     return j.error ? `${j.error} ${words}` : words;
@@ -1192,7 +1118,6 @@ export default function Opti() {
     setSessions([]);
     setActive(null);
     savedRef.current = null;
-    lastSolve.current = null;
     lsSet(KEYS.result, null);
     setHistory([]);
     lsSet(KEYS.history, null);
@@ -1279,23 +1204,12 @@ export default function Opti() {
       <DevLog notionOk={!svc || svc.notion} />
       <nav className="siderail" aria-label="Opti">
         <div className="railtabs" role="tablist" aria-label="Dashboard" aria-orientation="vertical" ref={tabsRef} onKeyDown={onTabsKey}>
-          {TABS.map(([k, id, label]) => [
+          {TABS.map(([k, id, label]) => (
             <button key={k} className="railtab" role="tab" id={id} aria-selected={tab === k} tabIndex={tab === k ? 0 : -1} type="button" onClick={() => goTab(k)}>
               <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{TAB_ICON[k]}</svg>
               <span>{label}</span>
-            </button>,
-            // Revise's parts sit right under it on the rail (School only; Explore's Revise is just flashcards).
-            k === "revise" && !explore ? (
-              <div key="revsubs" className="railsubs" role="group" aria-label="Revise">
-                {REV_SUBS.map(([v, l, icon]) => (
-                  <button key={v} type="button" className="railsub" aria-current={tab === "revise" && revView === v ? "page" : undefined} onClick={() => goTab(v)}>
-                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{icon}</svg>
-                    <span>{l}</span>
-                  </button>
-                ))}
-              </div>
-            ) : null,
-          ])}
+            </button>
+          ))}
         </div>
         {explore && (
           <button className="sidecam" type="button" disabled={!!svc && !svc.notion} onClick={() => newSubject()} title="New topic" aria-label="New topic: something you want to learn">
@@ -1389,7 +1303,6 @@ export default function Opti() {
           onNew={newSubject}
           onShowLast={showLast}
           tests={explore ? [] : (tests || []).filter((t) => inMode(t.subject))}
-          onOpenTest={openTestTab}
         />
       )}
 
@@ -1431,7 +1344,7 @@ export default function Opti() {
               {!explore && (() => {
                 const t = (tests || []).filter((x) => x.subject === cur.code && isUpcoming(x))[0];
                 return t && (
-                  <button type="button" className="resume" onClick={() => openTestTab(t.id)}>
+                  <button type="button" className="resume" onClick={() => openTestDay(t)}>
                     <span className="swatch" style={{ background: cur.color }} />
                     <span className="txt"><small>Test coming up · {whenText(daysUntilOf(t))}</small><b>{t.name}</b></span>
                     <span className="go" aria-hidden="true">→</span>
@@ -1615,15 +1528,6 @@ export default function Opti() {
 
       <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { setShot(Array.from(e.target.files || [])); e.target.value = ""; }} />
       {adding && <AddHomework subjects={schoolSubjects} shot={shot} onSubmit={addMaterial} onClose={closeAdd} />}
-      {theoryIn && (
-        <TheorySheet
-          key={theoryIn.photos.length + theoryIn.text}
-          input={theoryIn}
-          subjects={subjects}
-          onClose={() => setTheoryIn(null)}
-          onSaved={(n) => { setNotes((cur) => [n, ...(cur || [])]); setTheoryIn(null); }}
-        />
-      )}
       {found && <PhotoTasks pick={found} subjects={schoolSubjects} saving={pickSaving} err={pickErr} onSave={savePicked} onClose={() => { if (!pickSaving) setFound(null); }} />}
 
       {editing && (
@@ -1757,42 +1661,9 @@ export default function Opti() {
       {toDeck && res && res.cards.length > 0 && <SaveToDeck cards={res.cards} deck={res.subject + "::" + (res.title.split(" · ").slice(2).join(" · ") || res.task || "Cards").replace(/::/g, " ").slice(0, 80)} onClose={() => setToDeck(false)} />}
       {pin && <PinnedExercise pin={pin} onChange={movePin} onClose={unpin} />}
       {tab === "revise" && (
-        <Revise
-          view={revView}
-          onView={(v) => { setDeckStart(null); setRevView(v); }}
-          withTests={!explore}
-          upcoming={(tests || []).filter((t) => inMode(t.subject) && isUpcoming(t)).length}
-          tests={
-            <Tests
-              subjects={schoolSubjects}
-              tasks={tasks}
-              notes={notes}
-              tests={tests}
-              err={testsErr}
-              sessions={sessions}
-              claudeOk={!!svc?.claude}
-              notionOk={!svc || svc.notion}
-              openId={openTest}
-              activeTestId={active?.testId || null}
-              onOpen={setOpenTest}
-              onTests={(f) => setTests((cur) => f(cur || []))}
-              onNotes={(f) => setNotes((cur) => f(cur || []))}
-              onTasks={openTasks}
-              onStudy={studyFor}
-              onStudyDeck={studyDeck}
-            />
-          }
-          cards={
-            <Flashcards
-              key={deckStart?.deck || ""}
-              notionOk={!svc || svc.notion}
-              claudeOk={!!svc?.claude}
-              tests={explore ? [] : (tests || []).filter((t) => inMode(t.subject))}
-              start={deckStart}
-              onOpenTest={openTestTab}
-            />
-          }
-        />
+        <div id="paneRevise" role="tabpanel" aria-labelledby="tabRevise" className="revise">
+          <Flashcards key={deckStart?.deck || ""} notionOk={!svc || svc.notion} claudeOk={!!svc?.claude} start={deckStart} />
+        </div>
       )}
       {tab === "stats" && <Homework sessions={sessions.filter((x) => inMode(x.subject))} subjects={modeSubjects} mode={mode} goalMin={goalMin} onGoal={setGoalMin} onDelete={(id) => setSessions((c) => c.filter((x) => x.id !== id))} />}
       {tab === "timetable" && !explore && ttOpen && <Timetable tt={tt} onSave={setTt} onBack={() => setTtOpen(false)} />}
@@ -1806,7 +1677,6 @@ export default function Opti() {
           notionOk={!svc || svc.notion}
           onTests={(f) => setTests((cur) => f(cur || []))}
           onEvents={(f) => setEvents((cur) => f(cur || []))}
-          onOpenTest={openTestTab}
           onTimetable={() => setTtOpen(true)}
           start={calDay}
         />
