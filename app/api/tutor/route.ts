@@ -1,6 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { claude, errorCode, hasClaudeKey, MODEL } from "@/lib/claude";
-import { tutorSystem } from "@/lib/prompts";
+import { assistantSystem, tutorSystem } from "@/lib/prompts";
 
 export const maxDuration = 300;
 
@@ -12,10 +12,12 @@ const text = (x: unknown, max: number) => (typeof x === "string" ? x.slice(0, ma
 
 // The tutor chat beside every Solve. Claude gets only the exercise and the solution on
 // the screen plus the chat itself, and no tools: it can only answer in words.
+// kind "assistant" is the study assistant in the bottom toolbar: the same chat, with
+// only the student's subject names and the page they are on, and no tools either.
 // Streams NDJSON lines like /api/claude, so readStream reads both.
 export async function POST(req: Request) {
   if (!hasClaudeKey()) return Response.json({ code: "no_key" }, { status: 503 });
-  const b = (await req.json().catch(() => ({}))) as { subject?: unknown; lang?: unknown; exercise?: unknown; solution?: unknown; messages?: unknown };
+  const b = (await req.json().catch(() => ({}))) as { kind?: unknown; subjects?: unknown; page?: unknown; subject?: unknown; lang?: unknown; exercise?: unknown; solution?: unknown; messages?: unknown };
   const chat = (Array.isArray(b.messages) ? b.messages : [])
     .slice(-MAX_TURNS)
     .map((m) => ({ role: (m as { role?: unknown })?.role === "assistant" ? "assistant" : "user", content: text((m as { text?: unknown })?.text, MAX_MSG).trim() }) as const)
@@ -29,7 +31,9 @@ export async function POST(req: Request) {
     if (last && last.role === m.role) last.content += "\n\n" + m.content;
     else messages.push({ role: m.role, content: m.content });
   }
-  const system = tutorSystem(text(b.subject, 80) || "school", b.lang === "en" ? "en" : "lt", text(b.exercise, MAX_CONTEXT), text(b.solution, MAX_CONTEXT));
+  const system = b.kind === "assistant"
+    ? assistantSystem(text(b.subjects, 600), text(b.page, 40))
+    : tutorSystem(text(b.subject, 80) || "school", b.lang === "en" ? "en" : "lt", text(b.exercise, MAX_CONTEXT), text(b.solution, MAX_CONTEXT));
 
   const enc = new TextEncoder();
   const body = new ReadableStream({
