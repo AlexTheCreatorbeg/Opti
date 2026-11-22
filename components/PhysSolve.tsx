@@ -379,12 +379,12 @@ function SolView({ p, lt, active, sideW, onSideW }: { p: PhysSolution; lt: boole
           <p className="note">The formulas this exercise needs. Every letter is explained, with its SI unit.</p>
           {p.formulas.map((f, i) => (
             <div key={i} className="psformula">
-              <div className="pshead"><b>{f.name}</b></div>
+              <div className="pshead"><b><Maths text={f.name} /></b></div>
               <Prose text={`$$${f.tex}$$`} />
               {f.meaning && <Prose text={f.meaning} />}
               {f.symbols.length > 0 && (
                 <dl className="pssyms">
-                  {f.symbols.map((y, j) => <div key={j}><dt><Maths text={`$${y.sym}$`} /></dt><dd>{y.name}{y.unit && <span className="unit">{y.unit}</span>}</dd></div>)}
+                  {f.symbols.map((y, j) => <div key={j}><dt><Maths text={`$${y.sym}$`} /></dt><dd><Maths text={y.name} />{y.unit && <span className="unit">{y.unit}</span>}</dd></div>)}
                 </dl>
               )}
               {f.example && <div className="smex"><Maths text={f.example} /></div>}
@@ -408,8 +408,8 @@ function SolView({ p, lt, active, sideW, onSideW }: { p: PhysSolution; lt: boole
             {items.slice(0, qn).map((q, i) => (
               <li key={i} className={"r-" + q.role}>
                 <div className="psphrase"><span className="role">{ROLE_NAME[q.role]}</span><q><Maths text={q.phrase} /></q></div>
-                <div className="psis"><span aria-hidden="true">→</span> {q.name} <Maths text={`$${[q.sym, q.value, q.si].filter(Boolean).join(" = ")}${q.role === "find" ? "$ – ?" : "$"}`} /></div>
-                {q.how && <p className="note">{q.how}</p>}
+                <div className="psis"><span aria-hidden="true">→</span> <Maths text={q.name} /> <Maths text={`$${[q.sym, q.value, q.si].filter(Boolean).join(" = ")}${q.role === "find" ? "$ – ?" : "$"}`} /></div>
+                {q.how && <p className="note"><Maths text={q.how} /></p>}
               </li>
             ))}
           </ol>
