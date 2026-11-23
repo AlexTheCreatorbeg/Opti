@@ -207,7 +207,7 @@ function loadInitial() {
   };
 }
 
-export default function Opti() {
+export default function Opti({ email, owner }: { email: string; owner: boolean }) {
   const [init] = useState(loadInitial);
   const [tab, setTab] = useState<Tab>(init.tab);
   const [mode, setModeState] = useState<Mode>(init.mode);
@@ -1200,7 +1200,7 @@ export default function Opti() {
 
   return (
     <div className="wrap">
-      <DevLog notionOk={!svc || svc.notion} />
+      {owner && <DevLog notionOk={!svc || svc.notion} />}
       <nav className="siderail" aria-label="Opti">
         <div className="railtabs" role="tablist" aria-label="Dashboard" aria-orientation="vertical" ref={tabsRef} onKeyDown={onTabsKey}>
           {TABS.map(([k, id, label]) => (
@@ -1692,6 +1692,7 @@ export default function Opti() {
           onWipe={wipeNotion}
           sessions={sessions.length}
           onClearDevice={clearDevice}
+          email={email}
         />
       )}
       <BottomBar

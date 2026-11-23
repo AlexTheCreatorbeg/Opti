@@ -20,6 +20,7 @@ export default function Settings(props: {
   onWipe: () => Promise<string>; // resolves to a message for the student
   sessions: number;
   onClearDevice: () => void;
+  email: string; // "" when Opti runs without accounts
 }) {
   const [goalIn, setGoalIn] = useState(props.goalMin ? String(props.goalMin / 60) : "");
   const [goalMsg, setGoalMsg] = useState("");
@@ -60,6 +61,18 @@ export default function Settings(props: {
         <h1>Settings</h1>
         <p className="note">Saved on this device as you change them.</p>
       </div>
+
+      {props.email && (
+        <div className="card">
+          <div>
+            <h2>Account</h2>
+            <p className="note">Logged in as <strong>{props.email}</strong>. Your homework, notes, subjects, tests, events and flashcards are saved to this account.</p>
+          </div>
+          <form method="post" action="/api/logout" className="row">
+            <button className="btn ghost sm" type="submit">Log out</button>
+          </form>
+        </div>
+      )}
 
       <div className="card">
         <div className="kinds speeds" role="radiogroup" aria-label="Answer speed">

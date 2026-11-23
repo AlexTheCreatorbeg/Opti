@@ -1,20 +1,24 @@
 import "server-only";
 import { listCustomSubjects } from "./notion";
+import { me } from "./session";
 import { BUILTIN_CODES, CODE_RE, CUSTOM_KINDS, SUBJECTS, findSubject, type Feature, type Subject } from "./subjects";
 
 // Every subject the server accepts: the built-in five plus the student's own from
-// Notion, kept for a short while so each request doesn't re-read Notion.
-let cache: { at: number; list: Subject[] } | null = null;
+// Notion, kept for a short while so each request doesn't re-read Notion. One list per account.
+const cache = new Map<string, { at: number; list: Subject[] }>();
 
 export async function allSubjects(fresh = false): Promise<Subject[]> {
-  if (!fresh && cache && Date.now() - cache.at < 30_000) return cache.list;
-  const custom = process.env.NOTION_TOKEN ? await listCustomSubjects() : [];
+  if (!process.env.NOTION_TOKEN) return SUBJECTS;
+  const { email } = await me();
+  const hit = cache.get(email);
+  if (!fresh && hit && Date.now() - hit.at < 30_000) return hit.list;
+  const custom = await listCustomSubjects();
   const list = SUBJECTS.concat(custom.filter((s) => !BUILTIN_CODES.has(s.code)));
-  cache = { at: Date.now(), list };
+  cache.set(email, { at: Date.now(), list });
   return list;
 }
 
-export const forgetSubjects = () => { cache = null; };
+export const forgetSubjects = () => cache.clear();
 
 // If Notion can't be read, the built-in subjects still work.
 export async function subjectFor(code: string | undefined | null) {
