@@ -47,4 +47,21 @@ export function lsSet(k: string, v: unknown): boolean {
   }
 }
 
+const USER_KEY = "opti-user";
+
+// This browser's storage belongs to one account at a time. When someone else logs in
+// on the same device, the last person's saved Opti data here is cleared first, so it
+// isn't shown to them. Their Notion data is untouched.
+export function claimDevice(email: string) {
+  if (!email) return;
+  try {
+    const was = localStorage.getItem(USER_KEY);
+    if (was === email) return;
+    if (was !== null) {
+      for (const k of Object.keys(localStorage)) if (k.startsWith("opti-")) localStorage.removeItem(k);
+    }
+    localStorage.setItem(USER_KEY, email);
+  } catch {}
+}
+
 export const newId = () => "l" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);

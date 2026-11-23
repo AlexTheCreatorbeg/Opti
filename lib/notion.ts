@@ -1,5 +1,7 @@
 import "server-only";
+import { cleanEmail } from "./auth";
 import { mdToBlocks, type NBlock } from "./md2notion";
+import { me, NotLoggedIn } from "./session";
 import type { Feature, Mode, Subject, SubjectCode, SubjectKind } from "./subjects";
 import type { CardFields, CardState, FlashCard } from "./srs";
 import { DEV_KINDS, DEV_STATUSES, MAX_SHOTS, type DevFields, type DevItem, type DevKind, type DevShot, type DevStatus } from "./devlog";
@@ -23,6 +25,7 @@ export class NotionError extends Error {
 
 // The JSON error a route sends when a Notion call fails.
 export function notionFail(e: unknown, what: string) {
+  if (e instanceof NotLoggedIn) return Response.json({ code: "locked", error: e.message }, { status: 401 });
   if (e instanceof NotionError) return Response.json({ code: e.code, error: e.message }, { status: e.code === "no_token" ? 503 : 502 });
   console.error(`[notion] ${what} failed:`, e);
   return Response.json({ code: "upstream", error: `${what} failed. Try again.` }, { status: 502 });
@@ -146,6 +149,7 @@ async function render(blocks: Block[], depth: number, indent = ""): Promise<stri
 
 // A page as Markdown, plus how many photos it holds (the Markdown leaves them out).
 export async function pageContent(pageId: string): Promise<{ md: string; images: number }> {
+  await mine(pageId);
   const blocks = await children(pageId);
   const lines = await render(blocks, 0);
   return { md: lines.join("\n").replace(/\n{3,}/g, "\n\n").trim(), images: blocks.filter((b) => b.type === "image").length };
@@ -172,7 +176,58 @@ const longRt = (s: string) => {
   return out;
 };
 
+// ---------- Accounts: every row belongs to one email ----------
+// All accounts share the same Notion databases. Each row has an Owner column with the
+// email that made it, and Opti only ever reads or changes the rows of whoever is logged
+// in. Rows from before accounts (Owner empty) belong to the owner (OPTI_OWNER_EMAIL).
+
+const OWNER = "Owner";
+const ownerReady = new Set<string>();
+
+// Each database gets its Owner column once; adding it again does nothing.
+async function withOwner(db: string) {
+  if (!ownerReady.has(db)) {
+    await call(`/databases/${db}`, "PATCH", { properties: { [OWNER]: { rich_text: {} } } });
+    ownerReady.add(db);
+  }
+  return db;
+}
+
+async function ownerFilter() {
+  const u = await me();
+  const own = { property: OWNER, rich_text: { equals: u.email } };
+  return u.owner ? { or: [own, { property: OWNER, rich_text: { is_empty: true } }] } : own;
+}
+
+// A new row in a database, marked as the logged-in account's.
+async function newPage(db: string, properties: Record<string, unknown>): Promise<PageObj> {
+  const u = await me();
+  await withOwner(db);
+  return (await call("/pages", "POST", { parent: { database_id: db }, properties: { ...properties, [OWNER]: { rich_text: plainRt(u.email) } } })) as unknown as PageObj;
+}
+
+const bare = (id: string) => id.replace(/-/g, "").toLowerCase();
+
+// Reads a page and makes sure it's the logged-in account's, before Opti shows or changes it.
+async function mine(id: string): Promise<PageObj> {
+  const u = await me();
+  const p = (await call(`/pages/${id}`)) as unknown as PageObj & { parent?: { database_id?: string } };
+  const users = await findUsersDb();
+  const inUsers = !!users && !!p.parent?.database_id && bare(p.parent.database_id) === bare(users);
+  const owner = cleanEmail(txt(p.properties?.[OWNER]));
+  if (!inUsers && (owner === u.email || (u.owner && !owner))) return p;
+  throw new NotionError("not_shared", "Opti can't find that in your account.");
+}
+
 async function queryAll(db: string, body: Record<string, unknown>): Promise<PageObj[]> {
+  await withOwner(db);
+  const own = await ownerFilter();
+  const filter = body.filter ? { and: [own, body.filter] } : own;
+  return queryRaw(db, { ...body, filter });
+}
+
+// Every row a query finds, page by page, without the Owner check (only for the Users database).
+async function queryRaw(db: string, body: Record<string, unknown>): Promise<PageObj[]> {
   const out: PageObj[] = [];
   let cursor: string | undefined;
   do {
@@ -236,17 +291,14 @@ async function appendBlocks(pageId: string, blocks: NBlock[]) {
 
 export async function createTask(t: { subject: SubjectCode; title: string; page: number | null; exercise: string; md: string; assigned: boolean; imageUpload?: string | null }): Promise<TaskRow> {
   await homeworkReady();
-  const p = (await call("/pages", "POST", {
-    parent: { database_id: HOMEWORK_DB },
-    properties: {
-      Task: { title: plainRt(t.title) },
-      Subject: { select: { name: t.subject } },
-      Page: { number: t.page },
-      Exercise: { rich_text: plainRt(t.exercise) },
-      Status: { select: { name: "To do" } },
-      [EXTRA]: { checkbox: !t.assigned },
-    },
-  })) as unknown as PageObj;
+  const p = await newPage(HOMEWORK_DB, {
+    Task: { title: plainRt(t.title) },
+    Subject: { select: { name: t.subject } },
+    Page: { number: t.page },
+    Exercise: { rich_text: plainRt(t.exercise) },
+    Status: { select: { name: "To do" } },
+    [EXTRA]: { checkbox: !t.assigned },
+  });
   const blocks = mdToBlocks(t.md);
   if (t.imageUpload) blocks.push({ type: "image", image: { type: "file_upload", file_upload: { id: t.imageUpload } } });
   await appendBlocks(p.id, blocks);
@@ -254,6 +306,7 @@ export async function createTask(t: { subject: SubjectCode; title: string; page:
 }
 
 export async function setTaskStatus(id: string, status: TaskStatus) {
+  await mine(id);
   await call(`/pages/${id}`, "PATCH", {
     properties: {
       Status: { select: { name: status } },
@@ -264,12 +317,14 @@ export async function setTaskStatus(id: string, status: TaskStatus) {
 
 // Moves a task between homework and extra practice.
 export async function setTaskAssigned(id: string, assigned: boolean) {
+  await mine(id);
   await homeworkReady();
   await call(`/pages/${id}`, "PATCH", { properties: { [EXTRA]: { checkbox: !assigned } } });
 }
 
 // The photos on a page, downloaded so Claude can look at them.
 export async function pageImages(id: string, max = 4): Promise<{ data: string; mediaType: string }[]> {
+  await mine(id);
   const imgs = (await children(id)).filter((b) => b.type === "image").slice(0, max);
   const out: { data: string; mediaType: string }[] = [];
   for (const b of imgs) {
@@ -325,15 +380,13 @@ function inlineOf(s: string) {
 }
 
 export async function createNote(n: { subject: SubjectCode; kind: NoteKind; title: string; taskId?: string | null; md?: string; cards?: { q: string; a: string }[] }): Promise<NoteRow> {
-  const p = (await call("/pages", "POST", {
-    parent: { database_id: NOTEBOOK_DB },
-    properties: {
-      Title: { title: plainRt(n.title) },
-      Subject: { select: { name: n.subject } },
-      Kind: { select: { name: KIND_NAME[n.kind] } },
-      ...(n.taskId ? { Task: { relation: [{ id: n.taskId }] } } : {}),
-    },
-  })) as unknown as PageObj;
+  if (n.taskId) await mine(n.taskId);
+  const p = await newPage(NOTEBOOK_DB, {
+    Title: { title: plainRt(n.title) },
+    Subject: { select: { name: n.subject } },
+    Kind: { select: { name: KIND_NAME[n.kind] } },
+    ...(n.taskId ? { Task: { relation: [{ id: n.taskId }] } } : {}),
+  });
   // Flashcards become toggles: the question opens to show the answer.
   const blocks: NBlock[] = n.cards
     ? n.cards.map((c) => ({ type: "toggle", toggle: { rich_text: inlineOf(c.q), children: mdToBlocks(c.a) } }))
@@ -343,11 +396,13 @@ export async function createNote(n: { subject: SubjectCode; kind: NoteKind; titl
 }
 
 export async function renameNote(id: string, title: string) {
+  await mine(id);
   await call(`/pages/${id}`, "PATCH", { properties: { Title: { title: plainRt(title) } } });
 }
 
 // Moves a page to Notion's trash, where it can still be restored.
 export async function trashPage(id: string) {
+  await mine(id);
   await call(`/pages/${id}`, "PATCH", { archived: true });
 }
 
@@ -447,11 +502,12 @@ const subjectProps = (s: Omit<Subject, "id">) => ({
 });
 
 export async function createSubject(s: Omit<Subject, "id">): Promise<Subject> {
-  const p = (await call("/pages", "POST", { parent: { database_id: await subjectsDbWithMode() }, properties: subjectProps(s) })) as unknown as PageObj;
+  const p = await newPage(await subjectsDbWithMode(), subjectProps(s));
   return toSubject(p);
 }
 
 export async function updateSubject(id: string, s: Omit<Subject, "id">): Promise<Subject> {
+  await mine(id);
   await subjectsDbWithMode();
   const p = (await call(`/pages/${id}`, "PATCH", { properties: subjectProps(s) })) as unknown as PageObj;
   return toSubject(p);
@@ -549,12 +605,20 @@ const testProps = (t: TestFields) => ({
   ...(t.noteIds !== undefined ? { Notes: { relation: t.noteIds.map((id) => ({ id })) } } : {}),
 });
 
+// A test may only link to the account's own homework and notes.
+async function ownLinks(t: TestFields) {
+  for (const id of [...(t.taskIds || []), ...(t.noteIds || [])]) await mine(id);
+}
+
 export async function createTest(t: TestFields & { subject: SubjectCode; name: string }): Promise<TestRow> {
-  const p = (await call("/pages", "POST", { parent: { database_id: await makeTestsDb() }, properties: testProps({ status: "Upcoming", ...t }) })) as unknown as PageObj;
+  await ownLinks(t);
+  const p = await newPage(await makeTestsDb(), testProps({ status: "Upcoming", ...t }));
   return toTest(p);
 }
 
 export async function updateTest(id: string, t: TestFields): Promise<TestRow> {
+  await mine(id);
+  await ownLinks(t);
   const p = (await call(`/pages/${id}`, "PATCH", { properties: testProps(t) })) as unknown as PageObj;
   return toTest(p);
 }
@@ -567,6 +631,7 @@ export interface TestPhoto {
 }
 
 export async function testPhotos(id: string): Promise<TestPhoto[]> {
+  await mine(id);
   return (await children(id))
     .filter((b) => b.type === "image")
     .map((b) => {
@@ -577,6 +642,7 @@ export async function testPhotos(id: string): Promise<TestPhoto[]> {
 }
 
 export async function addTestPhoto(id: string, data: Buffer, mediaType: string, name: string): Promise<TestPhoto[]> {
+  await mine(id);
   const upload = await uploadImage(data, mediaType, name);
   await call(`/blocks/${id}/children`, "PATCH", { children: [{ type: "image", image: { type: "file_upload", file_upload: { id: upload } } }] });
   return testPhotos(id);
@@ -656,11 +722,12 @@ const eventProps = (e: EventFields) => ({
 });
 
 export async function createEvent(e: EventFields & { name: string; date: string }): Promise<EventRow> {
-  const p = (await call("/pages", "POST", { parent: { database_id: await makeEventsDb() }, properties: eventProps({ kind: "Event", ...e }) })) as unknown as PageObj;
+  const p = await newPage(await makeEventsDb(), eventProps({ kind: "Event", ...e }));
   return toEvent(p);
 }
 
 export async function updateEvent(id: string, e: EventFields): Promise<EventRow> {
+  await mine(id);
   const p = (await call(`/pages/${id}`, "PATCH", { properties: eventProps(e) })) as unknown as PageObj;
   return toEvent(p);
 }
@@ -777,11 +844,12 @@ export async function listCards(): Promise<FlashCard[]> {
 }
 
 export async function createCard(c: CardFields & { front: string; deck: string }): Promise<FlashCard> {
-  const p = (await call("/pages", "POST", { parent: { database_id: await cardsDbReady() }, properties: cardProps({ state: "new", ease: 2.5, ...c }) })) as unknown as PageObj;
+  const p = await newPage(await cardsDbReady(), cardProps({ state: "new", ease: 2.5, ...c }));
   return toCard(p);
 }
 
 export async function updateCard(id: string, c: CardFields) {
+  await mine(id);
   if (c.answer !== undefined) await cardsDbReady();
   await call(`/pages/${id}`, "PATCH", { properties: cardProps(c) });
 }
@@ -854,7 +922,7 @@ const keepFiles = (list: FileVal[]) => list.map((f) => (f.file ? { name: f.name,
 // Adds one screenshot to an entry: uploaded to Notion, then put in its Shots column.
 export async function addDevShot(id: string, data: Buffer, mediaType: string, name: string): Promise<DevItem> {
   await devDbWithShots();
-  const page = (await call(`/pages/${id}`)) as unknown as PageObj;
+  const page = await mine(id);
   const have = devFiles(page);
   if (have.length >= MAX_SHOTS) throw new NotionError("upstream", `An entry holds at most ${MAX_SHOTS} screenshots.`);
   const upload = await uploadImage(data, mediaType, name);
@@ -865,7 +933,7 @@ export async function addDevShot(id: string, data: Buffer, mediaType: string, na
 
 // Takes one screenshot off an entry. null when the list changed meanwhile (name no longer at that place).
 export async function removeDevShot(id: string, index: number, name: string): Promise<DevItem | null> {
-  const page = (await call(`/pages/${id}`)) as unknown as PageObj;
+  const page = await mine(id);
   const have = devFiles(page);
   if (have[index]?.name !== name) return null;
   const files = keepFiles(have.filter((_, i) => i !== index));
@@ -890,11 +958,55 @@ export async function listDev(): Promise<DevItem[]> {
 }
 
 export async function createDev(x: DevFields & { title: string }): Promise<DevItem> {
-  const p = (await call("/pages", "POST", { parent: { database_id: await makeDevDb() }, properties: devProps({ kind: "Feature", status: "To do", ...x }) })) as unknown as PageObj;
+  const p = await newPage(await makeDevDb(), devProps({ kind: "Feature", status: "To do", ...x }));
   return toDev(p);
 }
 
 export async function updateDev(id: string, x: DevFields): Promise<DevItem> {
+  await mine(id);
   const p = (await call(`/pages/${id}`, "PATCH", { properties: devProps(x) })) as unknown as PageObj;
   return toDev(p);
+}
+
+// ---------- Users database (accounts) ----------
+// One row per account: the email and a salted hash of its password (never the password).
+// Made in OPTI the first time someone signs up.
+
+let usersDb: string | null | undefined; // undefined: not looked for yet; null: not made yet
+
+async function findUsersDb(): Promise<string | null> {
+  if (usersDb !== undefined) return usersDb;
+  const kids = await children(await optiPageId());
+  const hit = kids.find((b) => b.type === "child_database" && (b.child_database as { title?: string })?.title === "Users");
+  return (usersDb = hit ? hit.id : null);
+}
+
+async function makeUsersDb(): Promise<string> {
+  const found = await findUsersDb();
+  if (found) return found;
+  const db = await call("/databases", "POST", {
+    parent: { type: "page_id", page_id: await optiPageId() },
+    title: [{ type: "text", text: { content: "Users" } }],
+    is_inline: false,
+    properties: { Email: { title: {} }, Password: { rich_text: {} } },
+  });
+  return (usersDb = db.id as string);
+}
+
+export interface UserRow { id: string; email: string; hash: string }
+
+export async function findUser(email: string): Promise<UserRow | null> {
+  const db = await findUsersDb();
+  if (!db) return null;
+  const rows = await queryRaw(db, { filter: { property: "Email", title: { equals: email } } });
+  const p = rows.find((r) => cleanEmail(txt(r.properties.Email)) === email);
+  return p ? { id: p.id, email, hash: txt(p.properties.Password) } : null;
+}
+
+export async function createUser(email: string, hash: string): Promise<UserRow> {
+  const p = (await call("/pages", "POST", {
+    parent: { database_id: await makeUsersDb() },
+    properties: { Email: { title: plainRt(email) }, Password: { rich_text: plainRt(hash) } },
+  })) as unknown as PageObj;
+  return { id: p.id, email, hash };
 }
