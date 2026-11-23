@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Logo from "@/components/Logo";
+import { sharedPassword } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "Opti · Log in" };
 
 const ERRORS: Record<string, string> = {
-  wrong: "Wrong password for this email. Try again.",
+  wrong: "Wrong password. Try again.",
   email: "That doesn't look like an email address.",
   short: "First login: pick a password with at least 8 characters.",
   invite: "This email isn't on Opti's list. Ask the owner to add it.",
@@ -18,6 +19,7 @@ export default async function Login({ searchParams }: PageProps<"/login">) {
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || "";
   const err = ERRORS[one(q.err)];
   const email = one(q.email).slice(0, 200);
+  const shared = !!sharedPassword();
   return (
     <div className="wrap">
       <form className="card login" method="post" action="/api/login">
@@ -30,7 +32,7 @@ export default async function Login({ searchParams }: PageProps<"/login">) {
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <label className="lbl" htmlFor="pw">Password</label>
           <input className="field" id="pw" name="password" type="password" autoComplete="current-password" required autoFocus={!!email} />
-          <span className="note">First time? Type the password you want to use (8+ characters). From then on only that password works.</span>
+          {!shared && <span className="note">First time? Type the password you want to use (8+ characters). From then on only that password works.</span>}
         </div>
         {err && <div className="msg bad" role="alert">{err}</div>}
         <button className="btn" type="submit">Log in</button>

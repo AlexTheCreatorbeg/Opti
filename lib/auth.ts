@@ -33,6 +33,10 @@ export function mayJoin(email: string) {
   return !!email && invited().includes(email);
 }
 
+// One shared password for every chosen email (OPTI_PASSWORD). When it's set, Opti
+// checks only that, and keeps no password per account.
+export const sharedPassword = () => (process.env.OPTI_PASSWORD || "").trim();
+
 const sign = (key: Buffer, data: string) => createHmac("sha256", key).update(data).digest("base64url");
 
 export function sessionToken(email: string): string | null {
