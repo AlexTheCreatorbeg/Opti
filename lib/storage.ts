@@ -13,7 +13,6 @@ export const KEYS = {
   pinned: "opti-pinned",
   subjects: "opti-subjects", // the student's own subjects, until Notion answers
   mode: "opti-mode", // School or Explore
-  layout: "opti-layout", // the Solve workspace layout saved as default
   speed: "opti-speed", // how Solve asks Claude: fastest, fast or thorough
   topics: "opti-topics", // each subject's homework grouped into topics, for the Tests tab
   cards: "opti-cards", // the Flashcards database, until Notion answers

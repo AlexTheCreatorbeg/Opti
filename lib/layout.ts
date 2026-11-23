@@ -2,7 +2,7 @@
 // placed in the slots of a template. The student can swap blocks between slots,
 // and save an arrangement as their default (Settings).
 
-import { PART_KEYS, type PartKey } from "./solveParts";
+import type { PartKey } from "./solveParts";
 import { KEYS, lsGet, lsSet } from "./storage";
 
 export type TemplateKey = "focus" | "grid" | "columns" | "stack";
@@ -57,27 +57,6 @@ export function tracks(l: Layout) {
   return { cols: s.cols.map(fr).join(" "), rows: s.rows.map(t.key === "stack" ? (n) => Math.round(n) + "px" : fr).join(" ") };
 }
 
-const cleanSizes = (x: unknown): Layout["sizes"] => {
-  const out: NonNullable<Layout["sizes"]> = {};
-  const o = (x && typeof x === "object" ? x : {}) as Record<string, Partial<Sizes>>;
-  for (const t of TEMPLATES) {
-    const s = o[t.key], n = trackCount(t.key);
-    const ok = (a: unknown, len: number): a is number[] => Array.isArray(a) && a.length === len && a.every((v) => typeof v === "number" && isFinite(v) && v > 0);
-    if (s && ok(s.cols, n.cols) && ok(s.rows, n.rows)) out[t.key] = { cols: s.cols, rows: s.rows };
-  }
-  return Object.keys(out).length ? out : undefined;
-};
-
-// Whatever was saved, as a valid layout: a known template and each block exactly once.
-export function cleanLayout(x: unknown): Layout {
-  const o = (x || {}) as Partial<Layout>;
-  const template = TEMPLATES.some((t) => t.key === o.template) ? o.template! : DEFAULT_LAYOUT.template;
-  const seen = (Array.isArray(o.order) ? o.order : []).filter((k, i, a): k is PartKey => PART_KEYS.includes(k as PartKey) && a.indexOf(k) === i);
-  const order = seen.length === PART_KEYS.length ? seen : DEFAULT_LAYOUT.order;
-  const sizes = cleanSizes(o.sizes);
-  return sizes ? { template, order, sizes } : { template, order };
-}
-
 export const sameLayout = (a: Layout, b: Layout) =>
   a.template === b.template && a.order.join() === b.order.join() && JSON.stringify(a.sizes?.[a.template] || null) === JSON.stringify(b.sizes?.[b.template] || null);
 
@@ -86,8 +65,6 @@ export const swapBlocks = (l: Layout, a: PartKey, b: PartKey): Layout => ({
   order: l.order.map((k) => (k === a ? b : k === b ? a : k)),
 });
 
-export const loadDefaultLayout = () => cleanLayout(lsGet<unknown>(KEYS.layout, null));
-export const saveDefaultLayout = (l: Layout) => lsSet(KEYS.layout, l);
 
 // How Solve and Learn ask Claude. Faster settings write the parts at the same time
 // with less thinking; Thorough writes one answer with the most thinking.

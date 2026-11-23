@@ -12,7 +12,7 @@ const MIN_TRACK = 90; // px: the smallest a column or row can be dragged to
 
 // The blocks of a layout in their slots. Drag a block by its header onto another
 // to swap them, or use the arrow buttons. Used by the workspace and by Settings.
-export function Board({ layout, onLayout, label, body, extra, writing = [], max, onMax, compact = false }: {
+export function Board({ layout, onLayout, label, body, extra, writing = [], max, onMax, }: {
   layout: Layout;
   onLayout: (l: Layout) => void;
   label: (k: PartKey) => string;
@@ -21,7 +21,6 @@ export function Board({ layout, onLayout, label, body, extra, writing = [], max,
   writing?: PartKey[];
   max?: PartKey | null; // one block enlarged to the whole board
   onMax?: (k: PartKey | null) => void;
-  compact?: boolean; // Settings' small preview
 }) {
   const [dragging, setDragging] = useState<PartKey | null>(null);
   const [over, setOver] = useState<PartKey | null>(null);
@@ -99,7 +98,7 @@ export function Board({ layout, onLayout, label, body, extra, writing = [], max,
   return (
     <div
       ref={boardRef}
-      className={"board" + (compact ? " compact" : "") + (max ? " maxed" : "") + (sized || live ? " sized" : "") + " t-" + t.key}
+      className={"board" + (max ? " maxed" : "") + (sized || live ? " sized" : "") + " t-" + t.key}
       style={max ? undefined : { gridTemplateAreas: t.areas, gridTemplateColumns: tr.cols, gridTemplateRows: tr.rows }}
     >
       {shown.map((k) => {
@@ -182,7 +181,6 @@ export default function SolveWorkspace(props: {
   layout: Layout;
   isDefault: boolean;
   onLayout: (l: Layout) => void;
-  onSaveDefault: () => void;
   onResetLayout: () => void;
   onPin: (md: string) => void;
   onCopy: () => void;
@@ -239,10 +237,7 @@ export default function SolveWorkspace(props: {
           <TemplatePicker value={props.layout.template} onPick={(t) => props.onLayout({ ...props.layout, template: t })} />
           <div className="actions">
             {!props.isDefault && (
-              <>
-                <button className="btn ghost sm" type="button" onClick={props.onSaveDefault} title="Open every solution like this">Save as default</button>
-                <button className="linkbtn" type="button" onClick={props.onResetLayout}>Reset</button>
-              </>
+              <button className="linkbtn" type="button" onClick={props.onResetLayout}>Reset</button>
             )}
             {streaming ? <button className="btn ghost sm" type="button" onClick={props.onStop}>Stop</button> : <button className="btn ghost sm" type="button" onClick={props.onCopy}>{props.copyLbl}</button>}
             <button type="button" className="x wsclose" aria-label="Close" onClick={onClose}>×</button>

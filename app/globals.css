@@ -716,18 +716,12 @@ body.resizing-rows,body.resizing-rows *{cursor:row-resize!important}
 .tmini i{display:block;border-radius:2px;background:var(--line2)}
 .tpicks button[aria-checked="true"] .tmini i{background:var(--accent)}
 .tmini.t-stack i{min-height:3px}
-/* Settings' small preview */
-.board.compact{height:440px;flex:none}
-.board.compact.t-stack{height:auto;overflow:visible}
-.board.compact.t-stack .block{min-height:90px}
-.board.compact .blockbody{padding:10px 12px}
 @media (max-width:760px){
   .wsover{padding:0}
   .sheet.ws{height:100dvh;border-radius:0;padding:12px}
   .wshead .tpicks{display:none}
-  .board,.board.compact{display:flex!important;flex-direction:column;overflow-y:auto;height:auto}
+  .board{display:flex!important;flex-direction:column;overflow-y:auto;height:auto}
   .board .block{min-height:240px;flex:none}
-  .board.compact .block{min-height:80px}
   .board.maxed .block{flex:1}
   .rsz{display:none}
 }
