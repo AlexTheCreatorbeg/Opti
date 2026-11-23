@@ -15,19 +15,22 @@ function secret() {
   return s ? createHmac("sha256", s).update("opti-session-v1").digest() : null;
 }
 
-export const cleanEmail = (s: unknown) => String(s || "").trim().toLowerCase();
+// Lower case, without spaces or quotes pasted along with it.
+export const cleanEmail = (s: unknown) => String(s || "").trim().replace(/^["'<\s]+|["'>\s]+$/g, "").toLowerCase();
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // The owner's account (OPTI_OWNER_EMAIL) also sees everything saved before accounts existed.
 export const ownerEmail = () => cleanEmail(process.env.OPTI_OWNER_EMAIL);
 
-// Who may make an account: OPTI_SIGNUP is "open" (anyone) or a list of emails split
-// by commas. The owner can always make one.
-export function maySignUp(email: string) {
-  if (email && email === ownerEmail()) return true;
-  const rule = (process.env.OPTI_SIGNUP || "").trim();
-  if (rule.toLowerCase() === "open") return true;
-  return rule.split(/[,\s;]+/).map(cleanEmail).filter(Boolean).includes(email);
+// The chosen emails that may use Opti: the owner plus OPTI_SIGNUP (emails split by commas,
+// or "open" for anyone).
+const signupRule = () => (process.env.OPTI_SIGNUP || "").trim().replace(/^["']|["']$/g, "");
+export const invited = () => [ownerEmail(), ...signupRule().split(/[,\s;]+/).map(cleanEmail)].filter((e) => EMAIL_RE.test(e));
+export const nobodyInvited = () => signupRule().toLowerCase() !== "open" && invited().length === 0;
+
+export function mayJoin(email: string) {
+  if (signupRule().toLowerCase() === "open") return true;
+  return !!email && invited().includes(email);
 }
 
 const sign = (key: Buffer, data: string) => createHmac("sha256", key).update(data).digest("base64url");
