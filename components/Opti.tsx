@@ -20,6 +20,7 @@ import { nameNotes } from "@/lib/notebook";
 import { elapsed, type Active, type Card, type Note, type NoteRow, type Offer, type Photo, type SavedResult, type Session, type TaskRow, type TaskStatus, type TestRow, type EventRow, type FoundExercise, type VocabWord } from "@/lib/types";
 import AddHomework, { type AddInput } from "./AddHomework";
 import BottomBar from "./BottomBar";
+import Calculator from "./Calculator";
 import { SaveToDeck } from "./CardSheets";
 import Dashboard from "./Dashboard";
 import DevLog from "./DevLog";
@@ -239,6 +240,7 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
   const [pin, setPin] = useState<Pin | null>(init.pin); // exercise pinned on screen
   const [runNo, setRunNo] = useState(0); // a new answer starts the Solve workspace fresh
   const [wsOpen, setWsOpen] = useState(false); // the Solve workspace
+  const [calcOpen, setCalcOpen] = useState(false); // the calculator layer, over any page
   const [layout, setLayout] = useState<Layout>(DEFAULT_LAYOUT); // this solution's layout
   const [speed, setSpeed] = useState<Speed>(loadSpeed);
   const closeWs = useCallback(() => setWsOpen(false), []);
@@ -1198,6 +1200,9 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
     setTimeout(() => setCopyLbl("Copy"), 1500);
   }
 
+  // A sheet covers the page: the toolbar steps aside (the calculator keeps a small button).
+  const barHidden = wsOpen || !!engOpen || !!adding || !!editing || toDeck || !!found;
+
   return (
     <div className="wrap">
       {owner && <DevLog notionOk={!svc || svc.notion} />}
@@ -1697,16 +1702,19 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
         />
       )}
       <BottomBar
-        hidden={wsOpen || !!engOpen || !!adding || !!editing || toDeck || !!found}
+        hidden={barHidden}
         page={TABS.find(([k]) => k === tab)?.[2] || ""}
         subjects={subjects}
         history={history.filter((r) => byCode(r.subject))}
         busy={busy}
         adding={!!scan?.busy && scan.from === "side"}
         claudeOk={!svc || svc.claude}
+        calcOpen={calcOpen}
+        onCalc={() => setCalcOpen((o) => !o)}
         onAdd={() => openAdd()}
         onOpen={openSolve}
       />
+      <Calculator open={calcOpen} launcher={barHidden} onOpen={() => setCalcOpen(true)} onClose={() => setCalcOpen(false)} />
     </div>
   );
 }

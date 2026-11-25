@@ -1568,3 +1568,57 @@ body{background:var(--canvas)}
 .tutormsg.me.done{background:var(--ok-bg);border-color:var(--ok);color:var(--ok);font-weight:600}
 .ckclear{align-self:flex-start;font-size:13px;font-weight:600;color:var(--ok)}
 .ckasks .fchip.clear{border-color:var(--ok);background:var(--ok-bg);color:var(--ok)}
+
+/* ---------- The calculator: its own layer, above every page and sheet ---------- */
+.calc{position:fixed;z-index:70;width:340px;display:flex;flex-direction:column;border:1px solid var(--deep-line);border-radius:14px;background:var(--panel);box-shadow:0 1px 2px rgba(16,24,40,.06),0 24px 64px rgba(16,24,40,.2);overflow:hidden;outline:0}
+.calc:focus-visible{box-shadow:0 0 0 3px var(--sel),0 24px 64px rgba(16,24,40,.2)}
+.calchead{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 12px;background:var(--deep);border-bottom:1px solid var(--line);color:var(--accent);cursor:grab;touch-action:none;user-select:none}
+.calchead:active{cursor:grabbing}
+.calchead b{flex:1;color:var(--fg);font:700 14px var(--body)}
+.calcmode{display:flex;padding:2px;border:1px solid var(--line2);border-radius:8px;background:var(--panel);cursor:pointer}
+.calcmode span{padding:3px 8px;border-radius:6px;color:var(--muted);font:600 12px var(--body)}
+.calcmode span.on{background:var(--fill);color:var(--accent-ink)}
+.calcx{width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:var(--muted);font:600 19px/1 var(--body);cursor:pointer}
+.calcx:hover{background:rgba(16,24,40,.06);color:var(--fg)}
+.calcscreen{display:flex;flex-direction:column;align-items:stretch;gap:2px;padding:10px 14px 12px;border-bottom:1px solid var(--line);text-align:right}
+.calclines{list-style:none;margin:0 0 4px;padding:0;display:flex;flex-direction:column;gap:1px}
+.calclines button{width:100%;padding:1px 0;border:0;background:transparent;color:var(--muted);font:13px var(--mono);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.calclines button:hover b{color:var(--accent)}
+.calclines b{font-weight:600;color:var(--fg)}
+.calcexpr{min-height:28px;overflow-x:auto;white-space:nowrap;scrollbar-width:none;color:var(--fg);font:500 20px/1.4 var(--mono)}
+.calcexpr .ph{color:var(--line2)}
+.calcres{min-height:24px;color:var(--muted);font:500 16px/1.5 var(--mono);overflow-wrap:anywhere}
+.calcres.big{color:var(--accent);font:700 28px/1.25 var(--mono)}
+.calcres.bad{color:var(--bad);font:600 14px/1.7 var(--body)}
+.calckeys{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;padding:10px;background:var(--panel2)}
+.calckeys .k{height:42px;padding:0;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--fg);font:600 16px var(--body);cursor:pointer;transition:background .1s,border-color .1s;touch-action:manipulation}
+.calckeys .k:hover{border-color:var(--deep-line);background:var(--deep)}
+.calckeys .k:active{background:var(--sel)}
+.calckeys .k:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.calckeys .k.fn{height:36px;background:var(--panel2);color:#3B4452;font-size:14px}
+.calckeys .k.alt{color:var(--accent);background:var(--sel);border-color:var(--deep-line)}
+.calckeys .k.sec.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.calckeys .k.op{color:var(--accent);font-size:17px}
+.calckeys .k.clr{height:36px;background:var(--panel2);color:var(--bad);font-size:14px}
+.calckeys .k.eq{border:0;background:var(--fill);color:var(--accent-ink);font-size:20px}
+.calckeys .k.eq:hover{filter:brightness(.96)}
+/* the toolbar's Calculator button pressed while it's open */
+.obbtn.calcbtn[aria-pressed="true"]{background:var(--sel);border-color:var(--deep-line);color:var(--accent)}
+/* a sheet (Solve…) covers the toolbar: a small round button opens the calculator */
+.calcfab{position:fixed;z-index:70;left:34px;bottom:calc(34px + env(safe-area-inset-bottom,0px));display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--deep-line);border-radius:999px;background:var(--panel);color:var(--accent);box-shadow:0 1px 2px rgba(16,24,40,.08),0 6px 18px rgba(16,24,40,.14);cursor:pointer}
+.calcfab:hover{background:var(--deep)}
+.calcfab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.calckeys .k{transition:none}}
+@media print{.calc,.calcfab{display:none!important}}
+@media (max-width:760px){
+  .obbtn.calcbtn .lab{display:none}
+  .obbtn.calcbtn{padding:0 11px}
+  .calcfab{left:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px))}
+}
+@media (max-width:560px){
+  /* phone: it sits at the bottom of the screen, full width */
+  .calc{left:8px!important;right:8px;top:auto!important;bottom:calc(8px + env(safe-area-inset-bottom,0px));width:auto;max-height:calc(100dvh - 16px)}
+  .calchead{cursor:default}
+  .calckeys .k{height:46px}
+  .calckeys .k.fn,.calckeys .k.clr{height:38px}
+}
