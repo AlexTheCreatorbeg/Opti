@@ -1215,6 +1215,10 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
             </button>
           ))}
         </div>
+        <button className="railtab railcalc" type="button" aria-pressed={calcOpen} onClick={() => setCalcOpen((o) => !o)} title="Calculator: opens on top of any page">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="3" width="14" height="18" rx="2.5" /><path d="M8.5 7h7M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01M8.5 15h.01M12 15h.01M15.5 15h.01M8.5 18h.01M12 18h.01M15.5 18h.01" /></svg>
+          <span>Calculator</span>
+        </button>
         {explore && (
           <button className="sidecam" type="button" disabled={!!svc && !svc.notion} onClick={() => newSubject()} title="New topic" aria-label="New topic: something you want to learn">
             <span className="ring">
