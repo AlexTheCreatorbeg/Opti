@@ -1612,7 +1612,7 @@ body{background:var(--canvas)}
 @media print{.calc,.calcfab{display:none!important}}
 @media (max-width:760px){
   .obbtn.calcbtn .lab{display:none}
-  .obbtn.calcbtn{padding:0 11px}
+  .obbtn.calcbtn{padding:0 11px;color:var(--accent);border-color:var(--deep-line);background:var(--deep)}
   .calcfab{left:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px))}
 }
 @media (max-width:560px){
@@ -1622,3 +1622,7 @@ body{background:var(--canvas)}
   .calckeys .k{height:46px}
   .calckeys .k.fn,.calckeys .k.clr{height:38px}
 }
+/* the side menu's Calculator: under the tabs, a thin line above it (computer only) */
+.railcalc{width:calc(100% - 16px);margin:8px 8px 0;padding-top:12px;border-top:1px solid var(--line)!important;border-radius:0 0 8px 8px}
+.railcalc[aria-pressed="true"]{color:var(--accent);background:var(--sel)}
+@media (max-width:760px){.railcalc{display:none}}
