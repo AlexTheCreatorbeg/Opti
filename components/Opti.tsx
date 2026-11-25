@@ -1693,6 +1693,7 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
           sessions={sessions.length}
           onClearDevice={clearDevice}
           email={email}
+          owner={owner}
         />
       )}
       <BottomBar

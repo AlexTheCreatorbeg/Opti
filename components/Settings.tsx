@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { SPEEDS, type Speed } from "@/lib/layout";
 import type { Day } from "@/lib/timetable";
+import Invites from "./Invites";
 import Timetable from "./Timetable";
 import { useArmed } from "./useArmed";
 
@@ -21,6 +22,7 @@ export default function Settings(props: {
   sessions: number;
   onClearDevice: () => void;
   email: string; // "" when Opti runs without accounts
+  owner: boolean; // the owner also manages who can log in
 }) {
   const [goalIn, setGoalIn] = useState(props.goalMin ? String(props.goalMin / 60) : "");
   const [goalMsg, setGoalMsg] = useState("");
@@ -73,6 +75,8 @@ export default function Settings(props: {
           </form>
         </div>
       )}
+
+      {props.email && props.owner && <Invites />}
 
       <div className="card">
         <div className="kinds speeds" role="radiogroup" aria-label="Answer speed">

@@ -1010,3 +1010,30 @@ export async function createUser(email: string, hash: string): Promise<UserRow> 
   })) as unknown as PageObj;
   return { id: p.id, email, hash };
 }
+
+// Sets an account's own password (only used when OPTI_PASSWORD isn't set).
+export async function setUserHash(id: string, hash: string) {
+  await call(`/pages/${id}`, "PATCH", { properties: { Password: { rich_text: plainRt(hash) } } });
+}
+
+// ---------- Invites: the emails the owner added in Settings ----------
+// Each one is a row in the Users database, so it can log in.
+
+export async function listInvites(): Promise<string[]> {
+  const db = await findUsersDb();
+  if (!db) return [];
+  const rows = await queryRaw(db, { sorts: [{ timestamp: "created_time", direction: "ascending" }] });
+  return [...new Set(rows.map((r) => cleanEmail(txt(r.properties.Email))).filter(Boolean))];
+}
+
+export async function addInvite(email: string) {
+  if (!(await findUser(email))) await createUser(email, "");
+}
+
+// Takes the email off the list. Its homework and notes in Notion stay.
+export async function removeInvite(email: string) {
+  const db = await findUsersDb();
+  if (!db) return;
+  const rows = await queryRaw(db, { filter: { property: "Email", title: { equals: email } } });
+  for (const r of rows) if (cleanEmail(txt(r.properties.Email)) === email) await call(`/pages/${r.id}`, "PATCH", { archived: true });
+}
