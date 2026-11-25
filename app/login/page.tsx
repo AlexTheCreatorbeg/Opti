@@ -8,8 +8,8 @@ const ERRORS: Record<string, string> = {
   wrong: "Wrong password. Try again.",
   email: "That doesn't look like an email address.",
   short: "First login: pick a password with at least 8 characters.",
-  invite: "This email isn't on Opti's list. Ask the owner to add it.",
-  setup: "No emails are on Opti's list yet. The owner adds them in Vercel (OPTI_OWNER_EMAIL), then redeploys.",
+  invite: "This email isn't on Opti's list. Ask the owner to add it in Settings.",
+  setup: "Opti doesn't know its owner yet. In Vercel, set OPTI_OWNER_EMAIL to the owner's email, then Redeploy.",
   down: "Opti can't reach its accounts in Notion right now. Try again in a minute.",
 };
 
