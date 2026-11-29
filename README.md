@@ -1,5 +1,9 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Calculator
+
+A scientific calculator floats on top of any page, Solve included. Open it from **Calculator** in the side menu or the bottom toolbar. Degrees by default; Deg/Rad switch in its header.
+
 ## Getting Started
 
 First, run the development server:
