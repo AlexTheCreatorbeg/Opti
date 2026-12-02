@@ -1,8 +1,9 @@
 // The teaching inside a Solve Map's "General solution", for a student who understands
 // ideas but forgets methods within a week. Claude lists EVERY rule, formula, identity,
 // definition and algebra trick the method uses (moving terms, sign rules, simplifying
-// fractions…) and then solves a really simple example of the same kind, every step
-// explained and naming the rule(s) it uses:
+// fractions…) and then solves a really simple example of the same kind, short: small
+// calculations merged in (formula with the numbers → result), each step explained and
+// naming the rule(s) it uses:
 //   idea        – the main theory in plain words
 //   theory      – Teorija: each rule, what it is, WHEN to use it (how to spot it), a mini example
 //   example     – a really simple exercise of the same kind

@@ -12,9 +12,14 @@ import { PART_HEAD } from "./solveParts";
 import { cleanWork, workToMd, type StepWork } from "./stepWork";
 import { cleanDiagram, type MathDiagram } from "./mathDiagram";
 
-export interface MapStep { id: string; label: string; text: string; example: string } // example: this step in the simple example (older maps only)
+// text: what to do, with the formula (and its result when there is one); why: one short
+// explanation, shown in the Short solution. example: this step in the simple example (older maps only).
+export interface MapStep { id: string; label: string; text: string; why: string; example: string }
 // steps: only what changes from the main solution (older maps: the rest of the path)
 export interface MapCase { id: string; label: string; step: string; when: string; theory: string; steps: string[] }
+// Every formula of the topic, to open and learn from (the Formulas view). used: this
+// exercise needs it.
+export interface MapFormula { name: string; tex: string; when: string; used: boolean }
 export interface MapPart { id: string; label: string; text: string; case: string; key: string; answer: string } // label: "a)", text: the part as written
 export interface SolveMap {
   title: string;
@@ -25,6 +30,7 @@ export interface SolveMap {
   steps: MapStep[];
   cases: MapCase[];
   parts: MapPart[];
+  formulas: MapFormula[]; // empty in maps saved before the Formulas view
 }
 
 const str = { type: "string" } as const;
@@ -44,11 +50,12 @@ export const SOLVE_MAP_SCHEMA = {
     title: str,
     exercise: str,
     method: obj({ label: str }),
-    steps: { type: "array", items: obj({ id: str, label: str, text: str }) },
+    steps: { type: "array", items: obj({ id: str, label: str, text: str, why: str }) },
     cases: { type: "array", items: obj({ id: str, label: str, step: str, when: str, theory: str, steps: strs }) },
     parts: { type: "array", items: obj({ id: str, label: str, text: str, case: str, key: str, answer: str }) },
+    formulas: { type: "array", items: obj({ name: str, tex: str, when: str, used: { type: "boolean" } }) },
   },
-  required: ["error", "title", "exercise", "method", "steps", "cases", "parts"],
+  required: ["error", "title", "exercise", "method", "steps", "cases", "parts", "formulas"],
   additionalProperties: false,
 } as const;
 
@@ -80,7 +87,7 @@ export function cleanMap(x: unknown): SolveMap | null {
     const seen = new Set<string>();
     return xs.filter((t) => t.id && !seen.has(t.id) && seen.add(t.id));
   };
-  const steps = uniq(recs(o.steps).map((t, i) => ({ id: s(t.id) || "s" + (i + 1), label: s(t.label), text: s(t.text), example: s(t.example) })).filter((t) => t.label || t.text))
+  const steps = uniq(recs(o.steps).map((t, i) => ({ id: s(t.id) || "s" + (i + 1), label: s(t.label), text: s(t.text), why: s(t.why), example: s(t.example) })).filter((t) => t.label || t.text))
     .map((t) => ({ ...t, label: t.label || plain(t.text).slice(0, 40) }));
   const stepIds = new Set(steps.map((t) => t.id));
   const cases = uniq(recs(o.cases).map((c) => ({ id: s(c.id), label: s(c.label), step: s(c.step), when: s(c.when), theory: s(c.theory), steps: list(c.steps) })))
@@ -92,6 +99,10 @@ export function cleanMap(x: unknown): SolveMap | null {
     .map((p) => ({ ...p, label: p.label || p.id + ")" }))
     .map((p) => ({ ...p, case: caseIds.has(p.case) ? p.case : "" }));
   if (!steps.length && !parts.length) return null;
+  const seenF = new Set<string>();
+  const formulas = recs(o.formulas)
+    .map((f) => ({ name: s(f.name), tex: s(f.tex), when: s(f.when), used: f.used === true }))
+    .filter((f) => f.tex && !seenF.has(f.tex) && seenF.add(f.tex));
   // One part is no parts: the exercise is one whole, so it never shows as "a)".
   const whole = parts.length === 1;
   const exercise = whole ? joinWhole(s(o.exercise), parts[0].text) : s(o.exercise);
@@ -103,6 +114,7 @@ export function cleanMap(x: unknown): SolveMap | null {
     steps,
     cases,
     parts,
+    formulas,
   };
 }
 
@@ -173,7 +185,9 @@ export function mapToMd(m: SolveMap, work?: StepWork | null): string {
     "",
     m.method.formulas.map((f) => `- ${f}`).join("\n"),
     "",
-    m.steps.map((t, i) => `${i + 1}. **${t.label}**: ${t.text}`).join("\n"),
+    "**Trumpas sprendimas**",
+    m.steps.map((t, i) => `${i + 1}. **${t.label}**: ${t.text}${t.why ? ` – ${t.why}` : ""}`).join("\n"),
+    m.formulas.length ? "\n**Formulės**\n" + m.formulas.map((f) => `- ${f.name}: ${f.tex}${f.when ? ` (${f.when})` : ""}`).join("\n") : "",
     cases ? "\n" + cases : "",
     "",
     "**2. Practice hints**",

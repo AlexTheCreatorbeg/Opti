@@ -607,6 +607,33 @@ body.resizing-rows,body.resizing-rows *{cursor:row-resize!important}
 .smex span{color:var(--ok);font-weight:600}
 .smeasy{border-color:var(--ok)}
 .smused{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.smviews{position:absolute;top:10px;left:10px;display:flex;flex-wrap:wrap;gap:6px;max-width:calc(100% - 64px)}
+.smview{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--fg);font:600 13px var(--body);cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.06)}
+.smview svg{color:var(--accent)}
+.smview:hover{border-color:var(--line2)}
+.smview.on{border-color:var(--accent);background:var(--sel)}
+.smview:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.shsteps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.shsteps>li{display:flex;gap:10px;padding:10px 12px;border-radius:8px;background:var(--deep);border:1px solid var(--line)}
+.shi{flex:none;width:24px;height:24px;display:grid;place-items:center;border-radius:50%;background:var(--accent);color:#fff;font:700 12px var(--mono)}
+.shbody{min-width:0;display:flex;flex-direction:column;gap:3px}
+.shbody>b{font-size:14px}
+.shf .prose{font-size:16px}
+.shwhy{color:var(--muted)}
+.shwhy .prose{font-size:14px}
+.shcases{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.shcases li{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.shcases .prose{font-size:14px}
+.fmlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.fm{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:8px;background:var(--deep);border:1px solid var(--line)}
+.fm.used{border-color:var(--accent)}
+.fmhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.fmhead b{font-size:14px}
+.fmtag{flex:none;padding:1px 8px;border-radius:999px;background:var(--sel);color:var(--accent);font:600 11px var(--body)}
+.fmtex{overflow-x:auto}
+.fmtex .prose{font-size:17px}
+.fmwhen{color:var(--muted)}
+.fmwhen .prose{font-size:13px}
 .smtabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:thin}
 .smtab{flex:none;display:inline-flex;align-items:center;gap:8px;max-width:240px;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--muted);font:600 13px var(--body);cursor:pointer}
 .smtab .lab{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
