@@ -224,6 +224,27 @@ function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: M
     if (key === "m") openUp();
     else setSel(key);
   }
+  // The Short solution and Formulas views open in the panel; on a phone the panel sits
+  // under the map, so it is scrolled into sight.
+  const sideRef = useRef<HTMLElement>(null);
+  function show(view: "short" | "formulas") {
+    setSel(view);
+    requestAnimationFrame(() => {
+      const el = sideRef.current;
+      if (!el) return;
+      el.scrollTop = 0;
+      if (window.matchMedia?.("(max-width:760px)").matches) el.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
+  }
+  // The topic's formulas; maps saved before the Formulas view only have a plain list.
+  const formulas = map.formulas.length ? map.formulas : map.method.formulas.map((f) => ({ name: "", tex: f, when: "", used: true }));
+  const viewChips = (
+    <div className="smused">
+      <span className="note">Quick look</span>
+      <button type="button" className="fchip" onClick={() => show("short")}>Short solution</button>
+      {formulas.length > 0 && <button type="button" className="fchip" onClick={() => show("formulas")}>Formulas</button>}
+    </div>
+  );
 
   function up(e: React.PointerEvent) {
     pointers.current.delete(e.pointerId);
@@ -271,8 +292,69 @@ function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: M
         <>
           <p className="eyebrow">Start here</p>
           <h2>General solution</h2>
-          <p className="note">Click the big bubble in the middle. It opens the main theory, every rule the method uses and a really simple example with every step explained, and splits into the special cases.</p>
+          <p className="note">Click the big bubble in the middle. It opens the main theory, every rule the method uses and a really simple example, and splits into the special cases.</p>
           <div className="actions"><button className="btn sm" type="button" onClick={openUp}>Open the general solution</button></div>
+          {viewChips}
+        </>
+      );
+    }
+    if (sel === "short") {
+      return (
+        <>
+          <p className="eyebrow"><Maths text={map.method.label} /></p>
+          <h2>Short solution</h2>
+          <p className="note">Just the formulas, in order. Open the general solution for the full explanation.</p>
+          <ol className="shsteps">
+            {map.steps.map((t, i) => (
+              <li key={t.id}>
+                <span className="shi">{i + 1}</span>
+                <div className="shbody">
+                  <b><Maths text={t.label} /></b>
+                  <div className="shf"><Prose text={t.text} /></div>
+                  {t.why && <div className="shwhy"><Prose text={t.why} /></div>}
+                </div>
+              </li>
+            ))}
+          </ol>
+          {map.cases.length > 0 && (
+            <div className="smhint">
+              <b>Special cases</b>
+              <ul className="shcases">
+                {map.cases.map((c) => (
+                  <li key={c.id}>
+                    <button type="button" className="fchip" onClick={() => pick("c:" + c.id)}><Maths text={c.label} /></button>
+                    {c.steps[0] ? <Prose text={c.steps.join(" ")} /> : c.when && <Prose text={c.when} />}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div className="smused"><span className="note">Open</span>{chip("m", "General solution")}{formulas.length > 0 && <button type="button" className="fchip" onClick={() => show("formulas")}>Formulas</button>}</div>
+        </>
+      );
+    }
+    if (sel === "formulas") {
+      const used = formulas.some((f) => !f.used);
+      return (
+        <>
+          <p className="eyebrow">{map.title}</p>
+          <h2>Formulas</h2>
+          <p className="note">Every formula of this topic, to learn from.{used ? " The ones marked “used here” are in this exercise." : ""}</p>
+          <ul className="fmlist">
+            {formulas.map((f, i) => (
+              <li key={i} className={"fm" + (f.used && used ? " used" : "")}>
+                {(f.name || (f.used && used)) && (
+                  <div className="fmhead">
+                    {f.name && <b><Maths text={f.name} /></b>}
+                    {f.used && used && <span className="fmtag">used here</span>}
+                  </div>
+                )}
+                <div className="fmtex"><Prose text={f.tex} /></div>
+                {f.when && <div className="fmwhen"><Prose text={f.when} /></div>}
+              </li>
+            ))}
+          </ul>
+          <div className="smused"><span className="note">Open</span>{chip("m", "General solution")}<button type="button" className="fchip" onClick={() => show("short")}>Short solution</button></div>
         </>
       );
     }
@@ -285,6 +367,7 @@ function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: M
         <>
           <p className="eyebrow"><Maths text={map.method.label} /></p>
           <h2>General solution</h2>
+          {viewChips}
           {(idea || map.method.formulas.length > 0) && (
             <div className="smhint">
               <b>Main theory</b>
@@ -411,6 +494,18 @@ function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: M
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
           </button>
         </div>
+        <div className="smviews">
+          <button type="button" className={"smview" + (sel === "short" ? " on" : "")} aria-pressed={sel === "short"} onClick={() => show("short")}>
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" /></svg>
+            Short solution
+          </button>
+          {formulas.length > 0 && (
+            <button type="button" className={"smview" + (sel === "formulas" ? " on" : "")} aria-pressed={sel === "formulas"} onClick={() => show("formulas")}>
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 5H7l5 7-5 7h11" /></svg>
+              Formulas
+            </button>
+          )}
+        </div>
         {open && (
           <div className="smlegend" aria-hidden="true">
             {(["method", "case", "part"] as Kind[]).filter((k) => k !== "case" || map.cases.length).map((k) => <span key={k}><i className={k} />{KIND_NAME[k]}</span>)}
@@ -432,7 +527,7 @@ function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: M
           if (e.key === "ArrowRight") onSideW(clamp(sideW - 24, 260, max));
         }}
       />
-      <aside className="smside" aria-live="polite">{side()}</aside>
+      <aside className="smside" aria-live="polite" ref={sideRef}>{side()}</aside>
     </div>
   );
 }
