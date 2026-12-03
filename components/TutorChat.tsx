@@ -1,5 +1,6 @@
 "use client";
 
+import Calculator, { CALC_ICON } from "./Calculator";
 import { useEffect, useRef, useState } from "react";
 import { painter, readStream } from "@/lib/client";
 import Prose, { Maths } from "./Prose";
@@ -33,7 +34,7 @@ export function askTutor(text: string, topic = "") {
   window.dispatchEvent(new CustomEvent(ASK_EVENT, { detail: { text, topic } }));
 }
 
-export default function TutorChat({ subject, lang, chatKey, exercise, solution, ready, asks }: {
+export default function TutorChat({ subject, lang, chatKey, exercise, solution, ready, asks, calc = true }: {
   subject: string;
   lang: "lt" | "en";
   chatKey: string; // one chat per exercise
@@ -41,8 +42,10 @@ export default function TutorChat({ subject, lang, chatKey, exercise, solution, 
   solution: string;
   ready: boolean; // false until the exercise text is known
   asks?: string[]; // the quick questions, when the usual ones don't fit
+  calc?: boolean; // a Calculator button next to the tutor's (maths, physics…)
 }) {
   const [open, setOpen] = useState(false);
+  const [calcOpen, setCalcOpen] = useState(false);
   const [chats, setChats] = useState<Record<string, Msg[]>>({});
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -125,16 +128,31 @@ export default function TutorChat({ subject, lang, chatKey, exercise, solution, 
     if (e.key === "Enter" && !e.shiftKey && (e.target as HTMLElement).tagName === "TEXTAREA") { e.preventDefault(); send(draft); }
   }
 
+  const calcLayer = calc && <Calculator open={calcOpen} onClose={() => setCalcOpen(false)} />;
+  const calcBtn = calc && (
+    <button type="button" className="tutorcalc" aria-pressed={calcOpen} onClick={() => setCalcOpen((o) => !o)} aria-label="Calculator" title="Calculator">
+      {CALC_ICON}<span>Calculator</span>
+    </button>
+  );
+
   if (!open) {
     return (
-      <button type="button" className="tutorfab" onClick={() => setOpen(true)} aria-label="Ask the tutor">
-        {CHAT_ICON}<span>Ask the tutor</span>
-        {msgs.length > 0 && <i className="tutordot" aria-hidden="true" />}
-      </button>
+      <>
+        <div className="tutorfabs">
+          {calcBtn}
+          <button type="button" className="tutorfab" onClick={() => setOpen(true)} aria-label="Ask the tutor">
+            {CHAT_ICON}<span>Ask the tutor</span>
+            {msgs.length > 0 && <i className="tutordot" aria-hidden="true" />}
+          </button>
+        </div>
+        {calcLayer}
+      </>
     );
   }
 
   return (
+    <>
+    {calcLayer}
     <section className="tutor" role="complementary" aria-label="Tutor" onKeyDown={key}>
       <header className="tutorhead">
         <span className="tutorav" aria-hidden="true">{CHAT_ICON}</span>
@@ -143,6 +161,7 @@ export default function TutorChat({ subject, lang, chatKey, exercise, solution, 
           <span className="note">Helps with this exercise only</span>
         </div>
         {msgs.length > 0 && !busy && <button type="button" className="linkbtn" onClick={() => setMsgs(chatKey, () => [])}>New chat</button>}
+        {calc && <button type="button" className="ib" aria-label="Calculator" title="Calculator" aria-pressed={calcOpen} onClick={() => setCalcOpen((o) => !o)}>{CALC_ICON}</button>}
         <button type="button" className="ib" aria-label="Minimise" title="Minimise" onClick={() => setOpen(false)}>–</button>
       </header>
       <div className="tutorlist" ref={listRef} aria-live="polite">
@@ -187,5 +206,6 @@ export default function TutorChat({ subject, lang, chatKey, exercise, solution, 
           : <button type="submit" className="btn sm" disabled={!draft.trim() || !ready}>Send</button>}
       </form>
     </section>
+    </>
   );
 }
