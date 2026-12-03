@@ -7,7 +7,9 @@
 //   idea        – the main theory in plain words
 //   theory      – Teorija: each rule, what it is, WHEN to use it (how to spot it), a mini example
 //   example     – a really simple exercise of the same kind
-//   steps       – its solution: what to do, why, and which Teorija items it uses
+//   steps       – its solution in a few BIG steps (2–3): each groups several small moves
+//                 under one title, shows them as one chain of formulas, one short why,
+//                 and the Teorija items it uses
 //   check       – Patikra: checking the example's answer
 // Coverage rule: every step references a Teorija item. cleanWork enforces the links and
 // marks a step without one, so a gap shows instead of hiding.
@@ -16,7 +18,8 @@
 
 export interface WorkRule { id: string; name: string; what: string; when: string; example: string }
 // uses: ids of Teorija items; empty means the step broke the coverage rule.
-export interface WorkStep { text: string; why: string; uses: string[] }
+// title: what this big step does, in a few words (empty in work saved before it existed).
+export interface WorkStep { title: string; text: string; why: string; uses: string[] }
 export interface StepWork { idea: string; theory: WorkRule[]; example: string; steps: WorkStep[]; check: string[] }
 
 const str = { type: "string" } as const;
@@ -36,7 +39,7 @@ export const STEP_WORK_SCHEMA = {
     idea: str,
     theory: { type: "array", items: obj({ id: str, name: str, what: str, when: str, example: str }) },
     example: str,
-    steps: { type: "array", items: obj({ text: str, why: str, uses: strs }) },
+    steps: { type: "array", items: obj({ title: str, text: str, why: str, uses: strs }) },
     check: strs,
   },
   required: ["error", "idea", "theory", "example", "steps", "check"],
@@ -63,7 +66,7 @@ export function cleanWork(x: unknown): StepWork | null {
   theory.forEach((t) => { if (!ren.has(t.id)) ren.set(t.id, t.id); });
   const ref = (u: string) => ren.get(u) || ren.get(u.replace(/\D/g, "")) || "";
   const steps = recs(o.steps)
-    .map((t) => ({ text: s(t.text), why: s(t.why), uses: [...new Set(list(t.uses).map(ref).filter(Boolean))] }))
+    .map((t) => ({ title: s(t.title), text: s(t.text), why: s(t.why), uses: [...new Set(list(t.uses).map(ref).filter(Boolean))] }))
     .filter((t) => t.text);
   if (!theory.length && !steps.length) return null;
   return { idea: s(o.idea), theory, example: s(o.example), steps, check: list(o.check) };
@@ -85,7 +88,7 @@ export function workToMd(w: StepWork): string {
     "",
     `**Labai paprastas pavyzdys:** ${w.example}`,
     "",
-    w.steps.map((t, i) => `${i + 1}. ${t.text}${t.why ? ` – ${t.why}` : ""}${refLine(t.uses)}`).join("\n"),
+    w.steps.map((t, i) => `${i + 1}. ${t.title ? `**${t.title}:** ` : ""}${t.text}${t.why ? ` – ${t.why}` : ""}${refLine(t.uses)}`).join("\n"),
     "",
     w.check.length ? "**Patikra**\n" + w.check.map((c) => `- ${c}`).join("\n") : "",
   ].join("\n").trim();

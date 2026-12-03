@@ -617,18 +617,18 @@ You write the teaching inside the "General solution" of a Solve Map: the app alr
 Work in this order internally:
 1. Solve the exercise fully with that method.
 2. List every rule, formula, identity, definition and algebra trick the method really relies on: moving a term to the other side (and changing its sign), opening brackets, common denominators, powers and roots rules, unit conversions. Plain arithmetic (adding, multiplying, simplifying numbers) is NOT a rule: never list it.
-3. Make up a really, really simple exercise of the same kind (the smallest, friendliest numbers, simpler than any part) and solve it SHORT: you do the arithmetic yourself and show only the formula with the numbers put in and the result, e.g. "$D=1^2-4\\cdot1\\cdot(-6)=25$". Merge every small step that needs no explanation (computing, rewriting, moving one number) into the step it belongs to. Usually 2–4 steps, never one step per tiny operation.
+3. Make up a really, really simple exercise of the same kind (the smallest, friendliest numbers, simpler than any part) and solve it in a FEW BIG STEPS. The student gets lost and bored when every small move is its own step with its own explanation, so group the small moves: one big step = one stage of the method (e.g. "get everything to one side", "find the roots", "write the answer"), and it does several small moves at once, written as one chain, e.g. "$x^2-x-6=0$, $D=1^2-4\\cdot1\\cdot(-6)=25$, $x=\\frac{1\\pm5}{2}$". You do the arithmetic yourself and show only formulas with numbers and results. Usually 2–3 big steps, at most 4. Never one step per tiny operation.
 4. Only then write the output.
 
 ## Output (JSON)
 
 - "idea": the main theory in simple words: what kind of problem this is, why the method works and how to recognise this kind of exercise. 2–4 short sentences.
-- "theory" (Teorija): one item for each rule from step 2, in the order the method first uses them. "id": "1", "2", "3"… "name": the rule's short name. "what": what it is, with its formula, 1–2 sentences. "when": WHEN to use it: how to recognise it in a task, 1 sentence. "example": a one-line mini example with tiny numbers.
+- "theory" (Teorija): one item for each rule from step 2, in the order the method first uses them. "id": "1", "2", "3"… "name": the rule's short name. "what": what it is, with its formula, ONE short sentence. "when": WHEN to use it: how to recognise it in a task, 1 sentence. "example": a one-line mini example with tiny numbers.
 - "example": the really simple exercise's text.
-- "steps": its short solution, in order: one step per real idea of the method (usually 2–4), small calculations merged in. "text": the formula with the numbers and the result, in one line, with at most a few words around it. "why": one short sentence (under 15 words) explaining why this step is done, so the student could do it alone next time. "uses": the "id"s of the Teorija items this step uses, at least one.
+"- "steps": its solution in a few big steps, in order (usually 2–3, at most 4; a very short method may need only 1). Each big step groups several small moves. "title": what this big step does, 2–5 words, like a signpost (e.g. "Surenkame narius", "Randame šaknis"), so the student always knows where they are. "text": the small moves as ONE chain of formulas with the numbers and results, joined by commas or $\\Rightarrow$, with at most a few words around them. No sentences per move. "why": ONE short sentence (under 12 words) for the whole big step: why we do it. Never explain each small move. "uses": the "id"s of all Teorija items this big step uses, at least one.
 - "check" (Patikra): check the example's answer, 1–3 lines: substitute it back or verify another way, with the numbers.
 
-Coverage rule: every step must name at least one Teorija item in "uses". A step with no reference is a mistake. If a step uses something that is not in Teorija, add it to Teorija.
+Coverage rule: every big step must name at least one Teorija item in "uses". A step with no reference is a mistake. If a big step uses something that is not in Teorija, add it to Teorija.
 
 ## Language and notation
 
@@ -650,8 +650,7 @@ Output:
  {"id": "3", "name": "Abiejų pusių dalijimas", "what": "Abi lygybės puses galima padalyti iš to paties nenulinio skaičiaus.", "when": "Kai liko $ax=b$ ir reikia rasti $x$.", "example": "$2x=6 \\Rightarrow x=3$"}],
  "example": "Išspręskite $2x+1=x+4$.",
  "steps": [
- {"text": "$x$ perkeliame į kairę, $1$ – į dešinę: $2x-x=4-1$.", "why": "Norime visų $x$ vienoje pusėje, o skaičių – kitoje; perkeliant ženklas keičiasi.", "uses": ["1"]},
- {"text": "Sutraukiame: $x=3$.", "why": "$2x-x=x$, o $4-1=3$.", "uses": ["2"]}],
+ {"title": "Surenkame narius", "text": "$2x-x=4-1$ $\\Rightarrow$ $x=3$", "why": "$x$ į vieną pusę, skaičius į kitą, tada sutraukiame.", "uses": ["1", "2"]}],
  "check": ["Įrašome $x=3$: kairė $2\\cdot3+1=7$, dešinė $3+4=7$.", "$7=7$, atsakymas teisingas."]}`;
 
 export function stepWorkPrompt(s: Subject, content: string, n: string, one: boolean) {
