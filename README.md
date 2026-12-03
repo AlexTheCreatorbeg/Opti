@@ -2,7 +2,7 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Calculator
 
-A scientific calculator floats on top of any page, Solve included. Open it from **Calculator** in the side menu or the bottom toolbar. Degrees by default; Deg/Rad switch in its header.
+In every maths and physics Solve, a **Calculator** button sits next to **Ask the tutor**. It opens a calculator that floats over the exercise: a scientific keypad (trig, logs, roots, nCr, statistics, derivatives, integrals, sums, physics constants, exact answers like 3/4 or π/3), an equation solver (quadratic, cubic, 2×2 and 3×3 systems, any equation in x) and a graph of y = f(x). Degrees by default; Deg/Rad switch in its header.
 
 ## Getting Started
 

@@ -409,6 +409,7 @@ export default function EngWriting({ claudeOk, onTimer }: { claudeOk: boolean; o
         </div>
       </div>
       <TutorChat
+        calc={false}
         subject="English writing"
         lang="en"
         chatKey={"vbe:" + t.title}

@@ -20,8 +20,6 @@ const SPARK = <><path d="M12 3.5c.6 3.9 2.6 5.9 6.5 6.5-3.9.6-5.9 2.6-6.5 6.5-.6
 const ADD = <><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2l1.5-2h6l1.5 2h2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z" /><path d="M12 10v6M9 13h6" /></>;
 // three linked bubbles: solve maps
 const MAPS = <><circle cx="12" cy="6" r="2.6" /><circle cx="6" cy="17.5" r="2.6" /><circle cx="18" cy="17.5" r="2.6" /><path d="M10.7 8.3 7.3 15.2M13.3 8.3l3.4 6.9M8.6 17.5h6.8" /></>;
-// a calculator: the calculator layer
-export const CALC = <><rect x="5" y="3" width="14" height="18" rx="2.5" /><path d="M8.5 7h7M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01M8.5 15h.01M12 15h.01M15.5 15h.01M8.5 18h.01M12 18h.01M15.5 18h.01" /></>;
 const SEND = <><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" /></>;
 
 const ASKS = ["Explain a topic simply", "Quiz me with 3 questions", "How should I study for a test?", "Plan one hour of study for me"];
@@ -47,7 +45,7 @@ function kindOf(r: SavedResult) {
   return "Solution";
 }
 
-export default function BottomBar({ hidden, page, subjects, history, busy, adding, claudeOk, calcOpen, onCalc, onAdd, onOpen }: {
+export default function BottomBar({ hidden, page, subjects, history, busy, adding, claudeOk, onAdd, onOpen }: {
   hidden: boolean; // a sheet covers the page: the bar steps aside, keeping its chat
   page: string; // the page's name, for the assistant
   subjects: { code: string; name: string; color: string }[];
@@ -55,8 +53,6 @@ export default function BottomBar({ hidden, page, subjects, history, busy, addin
   busy: boolean; // a Solve is being written: opening another waits
   adding: boolean; // Add homework is reading a photo
   claudeOk: boolean;
-  calcOpen: boolean; // the calculator layer is showing
-  onCalc: () => void; // opens or closes it
   onAdd: () => void;
   onOpen: (r: SavedResult) => void;
 }) {
@@ -202,10 +198,6 @@ export default function BottomBar({ hidden, page, subjects, history, busy, addin
             {svg(MAPS)}
             <span className="lab">Tasks</span>
             {history.length > 0 && <span className="obcount">{history.length}</span>}
-          </button>
-          <button type="button" className="obbtn calcbtn" aria-pressed={calcOpen} aria-label="Calculator" title="Calculator" onClick={() => { setPanel(null); onCalc(); }}>
-            {svg(CALC)}
-            <span className="lab">Calculator</span>
           </button>
         </div>
       )}
