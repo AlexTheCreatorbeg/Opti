@@ -1806,12 +1806,12 @@ body{background:var(--canvas)}
 .lay-three .smcondparts{flex-direction:column;gap:8px}
 .lay-three .smcondpart{border-radius:12px;align-items:flex-start}
 /* parts: bigger cyan bubbles with their label inside */
-.smnode.part .dot{fill:var(--accent-2);stroke:#fff;stroke-width:3;filter:drop-shadow(0 3px 8px rgba(10,162,192,.28))}
+.smnode.part .dot{fill:#22C4E4;stroke:#fff;stroke-width:3;filter:drop-shadow(0 3px 8px rgba(34,196,228,.38))}
 .smnode.part.solved .dot{fill:var(--ok)}
 .smnode.part .halo{stroke:var(--accent-2)}
 .smlabel.part.in{color:#fff;font:700 13px/1 var(--body);text-shadow:none;transform-origin:center;white-space:nowrap}
 .smlabel.part.in mjx-container{color:#fff}
-.smlegend i.part{background:var(--accent-2)}
+.smlegend i.part{background:#22C4E4}
 /* Settings: layout picker with a small sketch of each layout */
 .lays{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .layopt{flex-direction:column;align-items:stretch}
