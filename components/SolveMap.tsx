@@ -66,6 +66,61 @@ function build(map: MapData) {
 // Drag a bubble to move it, drag the background to move around, scroll or pinch to zoom.
 // slot: the map's teaching and picture, which arrive on their own (see MapSlot);
 // writing: Claude is still working on them.
+type View = "m" | "short" | "formulas";
+const ICON = { fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" } as const;
+const VIEWS: { key: View; label: string; hint: string; icon: React.ReactNode }[] = [
+  { key: "m", label: "General solution", hint: "Main theory, every rule and a really simple example", icon: <svg viewBox="0 0 24 24" {...ICON}><circle cx="12" cy="12" r="3.2" /><circle cx="12" cy="12" r="8.5" opacity=".45" /></svg> },
+  { key: "short", label: "Short solution", hint: "Just the formulas, step by step", icon: <svg viewBox="0 0 24 24" {...ICON}><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" /></svg> },
+  { key: "formulas", label: "Formulas", hint: "Every formula of this topic, to learn from", icon: <svg viewBox="0 0 24 24" {...ICON}><path d="M18 5H7l5 7-5 7h11" /></svg> },
+];
+
+// One picker at the top of the panel, always in reach: it opens a short list of the
+// three views. It stays stuck to the top while the panel scrolls.
+function ViewPicker({ views, now, onPick }: { views: typeof VIEWS; now: { view: View | null; kind: string; label: string }; onPick: (v: View) => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const cur = VIEWS.find((x) => x.key === now.view);
+  useEffect(() => {
+    if (!open) return;
+    const out = (e: PointerEvent) => { if (!box.current?.contains(e.target as globalThis.Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); box.current?.querySelector<HTMLElement>(".vpbtn")?.focus(); } };
+    document.addEventListener("pointerdown", out);
+    document.addEventListener("keydown", esc, true);
+    box.current?.querySelector<HTMLElement>(".vpopt.on, .vpopt")?.focus();
+    return () => { document.removeEventListener("pointerdown", out); document.removeEventListener("keydown", esc, true); };
+  }, [open]);
+  function arrows(e: React.KeyboardEvent) {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const opts = [...(box.current?.querySelectorAll<HTMLElement>(".vpopt") || [])];
+    const i = opts.indexOf(document.activeElement as HTMLElement);
+    opts[(i + (e.key === "ArrowDown" ? 1 : opts.length - 1)) % opts.length]?.focus();
+  }
+  return (
+    <div className={"vpick" + (open ? " open" : "")} ref={box}>
+      <button type="button" className="vpbtn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span className="vpico" aria-hidden="true">{cur ? cur.icon : <svg viewBox="0 0 24 24" {...ICON}><circle cx="12" cy="12" r="3.2" /></svg>}</span>
+        <span className="vptxt">
+          <small>{now.kind}</small>
+          <b><Maths text={now.label} /></b>
+        </span>
+        <svg className="vpcaret" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" {...ICON}><path d="m6 9 6 6 6-6" /></svg>
+      </button>
+      {open && (
+        <div className="vpmenu" role="listbox" aria-label="What to see" onKeyDown={arrows}>
+          {views.map((x) => (
+            <button key={x.key} type="button" role="option" aria-selected={x.key === now.view} className={"vpopt" + (x.key === now.view ? " on" : "")} onClick={() => { setOpen(false); onPick(x.key); }}>
+              <span className="vpico" aria-hidden="true">{x.icon}</span>
+              <span className="vptxt"><b>{x.label}</b><small>{x.hint}</small></span>
+              {x.key === now.view && <svg className="vpcheck" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" {...ICON}><path d="m5 12 5 5 9-10" /></svg>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // check: "Check yourself", shown at the end of the General solution.
 function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: MapData; slot: MapSlot; writing: boolean; active: boolean; sideW: number; onSideW: (w: number) => void; check: React.ReactNode }) {
   const rules = useRulePick();
@@ -224,11 +279,13 @@ function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: M
     if (key === "m") openUp();
     else setSel(key);
   }
-  // The Short solution and Formulas views open in the panel; on a phone the panel sits
-  // under the map, so it is scrolled into sight.
+  // The view picker at the top of the panel switches between the General solution, the
+  // Short solution and the Formulas; the panel scrolls back to its top, and on a phone
+  // (where the panel sits under the map) it is scrolled into sight.
   const sideRef = useRef<HTMLElement>(null);
-  function show(view: "short" | "formulas") {
-    setSel(view);
+  function show(view: View) {
+    if (view === "m") openUp();
+    else setSel(view);
     requestAnimationFrame(() => {
       const el = sideRef.current;
       if (!el) return;
@@ -238,13 +295,14 @@ function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: M
   }
   // The topic's formulas; maps saved before the Formulas view only have a plain list.
   const formulas = map.formulas.length ? map.formulas : map.method.formulas.map((f) => ({ name: "", tex: f, when: "", used: true }));
-  const viewChips = (
-    <div className="smused">
-      <span className="note">Quick look</span>
-      <button type="button" className="fchip" onClick={() => show("short")}>Short solution</button>
-      {formulas.length > 0 && <button type="button" className="fchip" onClick={() => show("formulas")}>Formulas</button>}
-    </div>
-  );
+  const views = VIEWS.filter((x) => x.key !== "formulas" || formulas.length > 0);
+  // What the panel shows now, for the picker's button.
+  const selNode = sel ? graph.byKey.get(sel) : undefined;
+  const now: { view: View | null; kind: string; label: string } =
+    !sel ? { view: null, kind: "Start here", label: "Choose what to see" }
+    : sel === "m" || sel === "short" || sel === "formulas" ? { view: sel, kind: "Showing", label: VIEWS.find((x) => x.key === sel)!.label }
+    : selNode?.kind === "case" ? { view: null, kind: "Special case", label: selNode.label }
+    : { view: null, kind: "Part", label: selNode?.label || WHOLE };
 
   function up(e: React.PointerEvent) {
     pointers.current.delete(e.pointerId);
@@ -294,7 +352,6 @@ function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: M
           <h2>General solution</h2>
           <p className="note">Click the big bubble in the middle. It opens the main theory, every rule the method uses and a really simple example, and splits into the special cases.</p>
           <div className="actions"><button className="btn sm" type="button" onClick={openUp}>Open the general solution</button></div>
-          {viewChips}
         </>
       );
     }
@@ -329,7 +386,6 @@ function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: M
               </ul>
             </div>
           )}
-          <div className="smused"><span className="note">Open</span>{chip("m", "General solution")}{formulas.length > 0 && <button type="button" className="fchip" onClick={() => show("formulas")}>Formulas</button>}</div>
         </>
       );
     }
@@ -354,7 +410,6 @@ function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: M
               </li>
             ))}
           </ul>
-          <div className="smused"><span className="note">Open</span>{chip("m", "General solution")}<button type="button" className="fchip" onClick={() => show("short")}>Short solution</button></div>
         </>
       );
     }
@@ -367,7 +422,6 @@ function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: M
         <>
           <p className="eyebrow"><Maths text={map.method.label} /></p>
           <h2>General solution</h2>
-          {viewChips}
           {(idea || map.method.formulas.length > 0) && (
             <div className="smhint">
               <b>Main theory</b>
@@ -406,7 +460,6 @@ function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: M
           {c.theory && <div className="smhint"><b>Extra theory</b><Prose text={c.theory} /></div>}
           {c.steps.length > 0 && <div className="smhint"><b>What changes from the general solution</b><ol className="smsteps">{c.steps.map((x, i) => <li key={i}><Prose text={x} /></li>)}</ol></div>}
           {parts.length > 0 && <div className="smused"><span className="note">{isWhole(map.parts) ? "Your exercise" : "Parts"}</span>{parts.map((p) => chip("p:" + p.id, p.label || WHOLE))}</div>}
-          <div className="smused"><span className="note">Back to</span>{chip("m", "General solution")}</div>
         </>
       );
     }
@@ -436,6 +489,9 @@ function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: M
     <div className="smap" hidden={!active} ref={boxRef} style={{ gridTemplateColumns: `minmax(0,1fr) 12px ${sideW}px` }}>
       <div className="smgraph">
         <svg ref={svgRef} className="smsvg" onPointerDown={(e) => down(e)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} role="group" aria-label="Solve map graph">
+          <defs>
+            <radialGradient id="smgrad" cx="35%" cy="30%" r="80%"><stop offset="0" stopColor="#3B8CF0" /><stop offset=".6" stopColor="#1570D6" /><stop offset="1" stopColor="#0AA2C0" /></radialGradient>
+          </defs>
           {size.w > 0 && <g transform={`translate(${v.x},${v.y}) scale(${v.k})`}>
             {links.map((l) => {
               const a = at(graph.byKey.get(l.a)!), b = at(graph.byKey.get(l.b)!);
@@ -494,18 +550,6 @@ function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: M
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
           </button>
         </div>
-        <div className="smviews">
-          <button type="button" className={"smview" + (sel === "short" ? " on" : "")} aria-pressed={sel === "short"} onClick={() => show("short")}>
-            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" /></svg>
-            Short solution
-          </button>
-          {formulas.length > 0 && (
-            <button type="button" className={"smview" + (sel === "formulas" ? " on" : "")} aria-pressed={sel === "formulas"} onClick={() => show("formulas")}>
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 5H7l5 7-5 7h11" /></svg>
-              Formulas
-            </button>
-          )}
-        </div>
         {open && (
           <div className="smlegend" aria-hidden="true">
             {(["method", "case", "part"] as Kind[]).filter((k) => k !== "case" || map.cases.length).map((k) => <span key={k}><i className={k} />{KIND_NAME[k]}</span>)}
@@ -527,7 +571,10 @@ function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: M
           if (e.key === "ArrowRight") onSideW(clamp(sideW - 24, 260, max));
         }}
       />
-      <aside className="smside" aria-live="polite" ref={sideRef}>{side()}</aside>
+      <aside className="smside" ref={sideRef}>
+        <ViewPicker views={views} now={now} onPick={show} />
+        <div className="smsidebody" aria-live="polite">{side()}</div>
+      </aside>
     </div>
   );
 }
