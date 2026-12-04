@@ -6,6 +6,7 @@ import type { Day } from "@/lib/timetable";
 import Invites from "./Invites";
 import Timetable from "./Timetable";
 import { useArmed } from "./useArmed";
+import { SOLVE_LAYOUTS, getSolveLayout, setSolveLayout, type SolveLayout } from "@/lib/solveLayout";
 
 export interface WipeCounts { tasks: number; notes: number; subjects: number }
 
@@ -28,6 +29,7 @@ export default function Settings(props: {
   const [goalMsg, setGoalMsg] = useState("");
   const [ttArmed, armTt] = useArmed();
   const [devArmed, armDev] = useArmed();
+  const [lay, setLay] = useState<SolveLayout>(getSolveLayout);
   const [devMsg, setDevMsg] = useState("");
   const [confirm, setConfirm] = useState("");
   const [wiping, setWiping] = useState(false);
@@ -84,6 +86,22 @@ export default function Settings(props: {
             <label key={s.key} className={"kindopt" + (props.speed === s.key ? " on" : "")}>
               <input type="radio" name="speed" checked={props.speed === s.key} onChange={() => props.onSpeed(s.key)} />
               <span><b>{s.name}</b><small>{s.desc}</small></span>
+            </label>
+          ))}
+        </div>
+      </div>
+
+      <div className="card">
+        <div>
+          <h2>Solve layout</h2>
+          <p className="note">Where maths Solve puts the exercise, the map and the solution. On a phone they always stack.</p>
+        </div>
+        <div className="kinds lays" role="radiogroup" aria-label="Solve layout">
+          {SOLVE_LAYOUTS.map((l) => (
+            <label key={l.key} className={"kindopt layopt" + (lay === l.key ? " on" : "")}>
+              <input type="radio" name="solvelayout" checked={lay === l.key} onChange={() => { setLay(l.key); setSolveLayout(l.key); }} />
+              <span className={"laysk sk-" + l.key} aria-hidden="true"><i className="e" /><i className="m" /><i className="s" /></span>
+              <span><b>{l.name}</b><small>{l.desc}</small></span>
             </label>
           ))}
         </div>

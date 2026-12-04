@@ -25,6 +25,7 @@ export const KEYS = {
   devlog: "opti-devlog", // the Dev log, until Notion answers
   recall: "opti-recall", // each test's last active recall score
   history: "opti-history", // the Solves made lately, for the toolbar's Tasks list
+  solveLayout: "opti-solve-layout", // where maths Solve puts the exercise, map and solution
 } as const;
 
 export function lsGet<T>(k: string, d: T): T {

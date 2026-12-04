@@ -8,6 +8,7 @@ import TutorChat from "./TutorChat";
 import CheckYourself from "./CheckYourself";
 import MathPicture from "./MathPicture";
 import { Example, Rules, useRulePick } from "./StepWork";
+import { getSolveLayout, type SolveLayout } from "@/lib/solveLayout";
 
 type Kind = "method" | "case" | "part";
 interface Node { key: string; kind: Kind; id: string; label: string; parent: string | null; r: number; x: number; y: number }
@@ -21,7 +22,7 @@ const RADIUS: Record<Kind, number> = { method: 30, case: 16, part: 9 };
 const KIND_NAME: Record<Kind, string> = { method: "General solution", case: "Special case", part: "Part" };
 // The bubble of an exercise without parts (its one part has no label).
 const WHOLE = "Exercise";
-const SIDE_KEY = "opti.solvemap.side";
+const SIDE_KEY = "opti.solvemap.side2"; // the solution panel's width (2: it starts bigger now)
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 
@@ -33,7 +34,9 @@ function build(map: MapData) {
   const nodes: Node[] = [];
   const links: Link[] = [];
   const add = (kind: Kind, id: string, label: string, parent: string | null, x: number, y: number) => {
-    nodes.push({ key: kind === "method" ? "m" : kind[0] + ":" + id, kind, id, label, parent, r: RADIUS[kind], x, y });
+    // A part's label sits inside its bubble, so the bubble grows with the label.
+    const r = kind === "part" ? clamp(13 + plainTex(label).length * 4.5, 22, 36) : RADIUS[kind];
+    nodes.push({ key: kind === "method" ? "m" : kind[0] + ":" + id, kind, id, label, parent, r, x, y });
     if (parent) links.push({ a: parent, b: nodes[nodes.length - 1].key });
   };
   add("method", "", "General solution", null, 0, 0);
@@ -122,7 +125,7 @@ function ViewPicker({ views, now, onPick }: { views: typeof VIEWS; now: { view: 
 }
 
 // check: "Check yourself", shown at the end of the General solution.
-function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: MapData; slot: MapSlot; writing: boolean; active: boolean; sideW: number; onSideW: (w: number) => void; check: React.ReactNode }) {
+function MapView({ map, slot, writing, active, sideW, onSideW, check, cond, layout }: { map: MapData; slot: MapSlot; writing: boolean; active: boolean; sideW: number; onSideW: (w: number) => void; check: React.ReactNode; cond: React.ReactNode; layout: SolveLayout }) {
   const rules = useRulePick();
   const [open, setOpen] = useState(false);
   const [grow, setGrow] = useState(0); // 0 → 1 while the bubble splits open
@@ -314,13 +317,15 @@ function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: M
       drag.current = { mode: "pan", sx: p.x, sy: p.y, vx: view.x, vy: view.y };
     }
   }
+  const maxSide = () => (boxRef.current?.clientWidth || 1200) - (layout === "three" ? 520 : 280);
   // The panel's width: drag the bar between the map and the panel, or use the arrow keys.
   function resizeDown(e: React.PointerEvent<HTMLDivElement>) {
     const el = e.currentTarget;
     el.setPointerCapture(e.pointerId);
     const sx = e.clientX, sw = sideW;
-    const max = (boxRef.current?.clientWidth || 1200) - 280;
-    const mv = (ev: PointerEvent) => onSideW(clamp(sw - (ev.clientX - sx), 260, max));
+    const max = maxSide();
+    const dir = layout === "right" ? -1 : 1; // the panel is on the left there
+    const mv = (ev: PointerEvent) => onSideW(clamp(sw - dir * (ev.clientX - sx), 260, max));
     const end = () => { el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", end); el.removeEventListener("pointercancel", end); };
     el.addEventListener("pointermove", mv);
     el.addEventListener("pointerup", end);
@@ -486,7 +491,8 @@ function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: M
   }
 
   return (
-    <div className="smap" hidden={!active} ref={boxRef} style={{ gridTemplateColumns: `minmax(0,1fr) 12px ${sideW}px` }}>
+    <div className={"smap lay-" + layout} hidden={!active} ref={boxRef} style={{ "--side": sideW + "px" } as React.CSSProperties}>
+      {cond}
       <div className="smgraph">
         <svg ref={svgRef} className="smsvg" onPointerDown={(e) => down(e)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} role="group" aria-label="Solve map graph">
           <defs>
@@ -531,6 +537,14 @@ function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: M
               const p = at(n);
               // On the outer side of the bubble, so the line to the middle never runs through it.
               const above = n.kind !== "method" && p.y < -1;
+              // A part's label sits inside its bubble and grows and shrinks with the zoom.
+              if (n.kind === "part") {
+                return (
+                  <div key={n.key} className={"smlabel part in" + (dim(n.key) ? " dim" : "")} style={{ left: v.x + p.x * v.k, top: v.y + p.y * v.k, transform: `translate(-50%,-50%) scale(${v.k})` }}>
+                    <Maths text={n.label} />
+                  </div>
+                );
+              }
               return (
                 <div
                   key={n.key}
@@ -566,9 +580,9 @@ function MapView({ map, slot, writing, active, sideW, onSideW, check }: { map: M
         tabIndex={0}
         onPointerDown={resizeDown}
         onKeyDown={(e) => {
-          const max = (boxRef.current?.clientWidth || 1200) - 280;
-          if (e.key === "ArrowLeft") onSideW(clamp(sideW + 24, 260, max));
-          if (e.key === "ArrowRight") onSideW(clamp(sideW - 24, 260, max));
+          const max = maxSide(), d = layout === "right" ? -24 : 24;
+          if (e.key === "ArrowLeft") onSideW(clamp(sideW + d, 260, max));
+          if (e.key === "ArrowRight") onSideW(clamp(sideW - d, 260, max));
         }}
       />
       <aside className="smside" ref={sideRef}>
@@ -586,6 +600,20 @@ function exerciseOf(slot: MapSlot | undefined) {
   return map && map.parts.some((p) => p.text)
     ? { condition: map.exercise, parts: map.parts.map((p) => ({ label: p.label, text: p.text })) }
     : splitExercise(map?.exercise || slot?.exercise || "");
+}
+// The exercise box: kept small, since the solution starts with it too; it scrolls when long.
+function condBox(ex: ReturnType<typeof exerciseOf>, streaming: boolean) {
+  return (
+    <section className="smcond" aria-label="Exercise">
+      {ex.condition && <div className="smcondmain"><p className="eyebrow">Exercise</p><Prose text={ex.condition} /></div>}
+      {ex.parts.length > 0 && (
+        <div className="smcondparts">
+          {ex.parts.map((p, i) => <div key={i} className="smcondpart"><span className="badge">{p.label.replace(/\)$/, "")}</span><Prose text={p.text} /></div>)}
+        </div>
+      )}
+      {!ex.condition && !ex.parts.length && <p className="note">{streaming ? "Reading the exercise from your photo…" : "No exercise text."}</p>}
+    </section>
+  );
 }
 const condText = (ex: ReturnType<typeof exerciseOf>) => [ex.condition, ...ex.parts.map((p) => `${p.label} ${p.text}`)].filter(Boolean).join("\n\n");
 
@@ -615,9 +643,11 @@ export default function SolveMap(props: {
   const [sideW, setSideW] = useState(() => {
     try {
       const w = Number(localStorage.getItem(SIDE_KEY));
-      return w >= 260 ? w : 380;
-    } catch { return 380; }
+      // The solution panel starts big: about half the screen.
+      return w >= 260 ? w : Math.round(clamp(window.innerWidth * 0.46, 380, 820));
+    } catch { return 480; }
   });
+  const [layout] = useState<SolveLayout>(getSolveLayout);
   const boxRef = useRef<HTMLDivElement>(null);
   const cur = maps[at] || maps[0];
   const map = cur?.map || null;
@@ -677,18 +707,11 @@ export default function SolveMap(props: {
             ))}
           </div>
         )}
-        <section className="smcond" aria-label="Exercise">
-          {ex.condition && <div className="smcondmain"><p className="eyebrow">Exercise</p><Prose text={ex.condition} /></div>}
-          {ex.parts.length > 0 && (
-            <div className="smcondparts">
-              {ex.parts.map((p, i) => <div key={i} className="smcondpart"><span className="badge">{p.label.replace(/\)$/, "")}</span><Prose text={p.text} /></div>)}
-            </div>
-          )}
-          {!ex.condition && !ex.parts.length && <p className="note">{streaming ? "Reading the exercise from your photo…" : "No exercise text."}</p>}
-        </section>
+        {!map && condBox(ex, streaming)}
         {maps.map((x, i) => (x.map ? (
           <MapView
             key={i} map={x.map} slot={x} writing={streaming} active={i === at} sideW={sideW} onSideW={changeSide}
+            layout={layout} cond={condBox(exerciseOf(x), streaming)}
             check={<CheckYourself subject={props.tutor.subject} lang={props.tutor.lang} exercise={condText(exerciseOf(x))} solution={mapToMd(x.map, x.work)} ready={x.work !== undefined || !streaming} />}
           />
         ) : null))}
