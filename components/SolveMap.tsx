@@ -496,7 +496,7 @@ function MapView({ map, slot, writing, active, sideW, onSideW, check, cond, layo
       <div className="smgraph">
         <svg ref={svgRef} className="smsvg" onPointerDown={(e) => down(e)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} role="group" aria-label="Solve map graph">
           <defs>
-            <radialGradient id="smgrad" cx="35%" cy="30%" r="80%"><stop offset="0" stopColor="#3B8CF0" /><stop offset=".6" stopColor="#1570D6" /><stop offset="1" stopColor="#0AA2C0" /></radialGradient>
+            <radialGradient id="smgrad" cx="35%" cy="30%" r="80%"><stop offset="0" stopColor="#3A3A3A" /><stop offset=".6" stopColor="#111111" /><stop offset="1" stopColor="#000000" /></radialGradient>
           </defs>
           {size.w > 0 && <g transform={`translate(${v.x},${v.y}) scale(${v.k})`}>
             {links.map((l) => {
