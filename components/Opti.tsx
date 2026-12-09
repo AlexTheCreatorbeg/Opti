@@ -8,7 +8,6 @@ import { cleanMap, cleanSlots, mapsToMd, splitExercise, type MapSlot } from "@/l
 import { cleanWork } from "@/lib/stepWork";
 import { cleanDiagram } from "@/lib/mathDiagram";
 import { PHYS_SECTIONS, chunkParts, cleanPhys, joinSections, cleanPhysSlots, cleanSplit, physSlotsToMd, wholePhys, type PhysExercise, type PhysSlot } from "@/lib/physSolve";
-import { loadCache } from "@/lib/cardSync";
 import { KEYS, lsGet, lsSet, newId } from "@/lib/storage";
 import { DEFAULT_LAYOUT, loadSpeed, sameLayout, saveSpeed, type Layout, type Speed } from "@/lib/layout";
 import { PART_HEAD, PART_KEYS, joinParts, partLabel, splitSolve, type PartKey } from "@/lib/solveParts";
@@ -21,12 +20,9 @@ import { elapsed, type Active, type Card, type Note, type NoteRow, type Offer, t
 import AddHomework, { type AddInput } from "./AddHomework";
 import BottomBar from "./BottomBar";
 import { SaveToDeck } from "./CardSheets";
-import Dashboard from "./Dashboard";
 import DevLog from "./DevLog";
 import EngSolve from "./EngSolve";
 import { ENG_KEYS, ENG_SKILLS, type EngSkill } from "@/lib/engSolve";
-import Flashcards from "./Flashcards";
-import Homework from "./Homework";
 import PhotoTasks, { type PhotoPick } from "./PhotoTasks";
 import PinnedExercise, { fitPin, newPin, type Pin } from "./PinnedExercise";
 import Prose from "./Prose";
@@ -35,46 +31,42 @@ import PhysSolve from "./PhysSolve";
 import SolveMap from "./SolveMap";
 import SolveWorkspace from "./SolveWorkspace";
 import SubjectEditor from "./SubjectEditor";
-import Timetable from "./Timetable";
-import Calendar from "./Calendar";
 import { useArmed } from "./useArmed";
 import Logo from "./Logo";
 
 // The language a subject's notes are named in.
 const noteLang = (s: Subject): "lt" | "en" => (s.lang === "en" || s.kind === "eng" ? "en" : "lt");
 
-type Tab = "home" | "subjects" | "revise" | "stats" | "timetable" | "settings";
-// The rail's tabs. Explore has no timetable, and calls its subjects topics. Revise is the flashcards.
+type Tab = "subjects" | "settings";
+// The rail's tabs: just the subjects (topics in Explore) and Settings. The app opens on Subjects.
 const tabsFor = (mode: Mode): [Tab, string, string][] => [
-  ["home", "tabHome", "Dashboard"],
   ["subjects", "tabSubjects", modeInfo(mode).things],
-  ["revise", "tabRevise", "Revise"],
-  ["stats", "tabStats", "Progress"],
-  ...(mode === "school" ? [["timetable", "tabTimetable", "Calendar"] as [Tab, string, string]] : []),
   ["settings", "tabSettings", "Settings"],
 ];
+// School keeps only Maths; the other built-in subjects are hidden (their Notion data stays).
+const SCHOOL_CODES = new Set(["MTH"]);
+const shown = (s: Subject) => subjectMode(s) === "explore" || SCHOOL_CODES.has(s.code);
+// Black and white: every subject colour becomes a grey of the same lightness (Maths is black).
+function grey(c: string) {
+  const m = /^#([0-9a-f]{6})$/i.exec(c);
+  if (!m) return "#111111";
+  const n = parseInt(m[1], 16), v = Math.round(0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255));
+  const g = Math.min(v, 150).toString(16).padStart(2, "0");
+  return "#" + g + g + g;
+}
 
 // The rail's tab icons (24 px line icons, drawn in the text colour).
 const GEAR = <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></>;
 const TAB_ICON: Record<Tab, React.ReactNode> = {
   // a cog: settings
   settings: GEAR,
-  // a gauge: the dashboard
-  home: <><path d="M3.5 17a8.5 8.5 0 1 1 17 0" /><path d="M12 17l4.5-5" /><circle cx="12" cy="17" r="1.4" /><path d="M6 12.5l1.2.7M12 6.5V8M18 12.5l-1.2.7" /></>,
   // four tiles: one per subject
   subjects: <><rect x="3.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.8" /></>,
-  // two cards, one behind the other, the front one ticked: flashcards to revise
-  revise: <><rect x="7.5" y="3.5" width="13" height="15" rx="2" /><path d="M16.5 20.5H6A2.5 2.5 0 0 1 3.5 18V7.5" /><path d="m11 11 2 2 4-4.5" /></>,
-  // a rising chart: study time and finished work
-  stats: <><path d="M4 20h16" /><path d="M6.5 16.5v-4M11 16.5V9M15.5 16.5v-6M20 16.5V5.5" /></>,
-  // a calendar page
-  timetable: <><rect x="3.5" y="5" width="17" height="15.5" rx="2" /><path d="M3.5 10h17M8 3v4M16 3v4M7.5 14h2M11 14h2M14.5 14h2M7.5 17h2M11 17h2" /></>,
 };
-const HASH: Record<string, Tab> = { "#settings": "settings", "#home": "home", "#dashboard": "home", "#subjects": "subjects", "#timetable": "timetable", "#homework": "stats", "#progress": "stats", "#revise": "revise", "#tests": "revise", "#flashcards": "revise", "#cards": "revise" };
+const HASH: Record<string, Tab> = { "#settings": "settings", "#subjects": "subjects" };
 
 const SETUP_MSG = "Opti needs its keys. Add ANTHROPIC_API_KEY and NOTION_TOKEN to .env.local (see .env.example), then restart the dev server.";
 const MATERIAL_LABEL: Record<MaterialKind, string> = { homework: "Homework from photo", material: "Study material" };
-const KIND_LABEL ={ formulas: "Formulas", conspect: "Conspect", cards: "Flashcards", solution: "Solution", review: "Test review", mock: "Practice test", theory: "Theory" } as const;
 
 interface Result {
   subject: SubjectCode;
@@ -195,7 +187,7 @@ function loadInitial() {
   const restore = active && saved && saved.subject === active.subject && hasContent(saved) ? saved : null;
   const res: Result | null = restore ? fromSaved(restore) : null;
   return {
-    tab: HASH[location.hash] || ("home" as Tab),
+    tab: HASH[location.hash] || ("subjects" as Tab),
     mode: (lsGet<string>(KEYS.mode, "school") === "explore" ? "explore" : "school") as Mode,
     sessions: lsGet<Session[]>(KEYS.sessions, []),
     goalMin: lsGet<number | null>(KEYS.goal, null),
@@ -216,12 +208,10 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
   const [tasksErr, setTasksErr] = useState("");
   const [notes, setNotes] = useState<NoteRow[] | null>(null);
   const [tests, setTests] = useState<TestRow[] | null>(null);
-  const [deckStart, setDeckStart] = useState<{ deck: string; study: boolean } | null>(null); // a deck Flashcards opens on
-  const [events, setEvents] = useState<EventRow[] | null>(null); // school events on the Calendar tab
-  const [eventsErr, setEventsErr] = useState("");
-  const [ttOpen, setTtOpen] = useState(false); // the Calendar tab shows the weekly timetable
-  const [calDay, setCalDay] = useState<string | null>(null); // the day the Calendar opens on, from the dashboard
-  const [current, setCurrent] = useState<SubjectCode | null>(init.res?.subject ?? null);
+  const [, setEvents] = useState<EventRow[] | null>(null); // school events (kept loaded; the Calendar tab is gone)
+  const [, setEventsErr] = useState("");
+  // School opens straight on Maths, its only subject.
+  const [current, setCurrent] = useState<SubjectCode | null>(init.res?.subject && (SCHOOL_CODES.has(init.res.subject) || init.mode === "explore") ? init.res.subject : init.mode === "school" ? "MTH" : null);
   const [taskSel, setTaskSel] = useState<string[]>([]); // ticked task ids; none = the latest unfinished
   const [note, setNote] = useState("");
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -269,7 +259,7 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
   const [editing, setEditing] = useState<Subject | "new" | null>(null); // the subject editor
   const [newName, setNewName] = useState(""); // a name suggested for a new topic
   const [toDeck, setToDeck] = useState(false); // the Add to deck sheet for a result's flashcards
-  const subjects = useMemo(() => SUBJECTS.concat(custom), [custom]);
+  const subjects = useMemo(() => SUBJECTS.concat(custom).filter(shown).map((s) => ({ ...s, color: s.code === "MTH" ? "#111111" : grey(s.color) })), [custom]);
   // Everything shown belongs to the current mode; the rest waits in the other one.
   const modeSubjects = useMemo(() => subjects.filter((s) => subjectMode(s) === mode), [subjects, mode]);
   const schoolSubjects = useMemo(() => subjects.filter((s) => subjectMode(s) === "school"), [subjects]);
@@ -304,25 +294,11 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
     if (m === mode) return;
     setModeState(m);
     setOffer(null);
-    if (tab === "timetable" && m === "explore") setTab("home");
     const keep = current && findSubject(subjects, current) && subjectMode(findSubject(subjects, current)!) === m;
-    if (!keep) { setCurrent(null); setTaskSel([]); setPhotos([]); setNote(""); }
+    if (!keep) { setCurrent(m === "school" ? "MTH" : null); setTaskSel([]); setPhotos([]); setNote(""); }
   }
-  // Opens a tab. "cards" is the Revise tab (flashcards).
-  function goTab(t: Tab | "cards") {
-    setDeckStart(null);
-    setCalDay(null);
-    setTab(t === "cards" ? "revise" : t);
-  }
-  // A deck studied in Flashcards (English vocabulary).
-  function studyDeck(deck: string) {
-    setDeckStart({ deck, study: true });
-    setTab("revise");
-  }
-  // A test day on the calendar.
-  function openTestDay(t: TestRow) {
-    goTab("timetable");
-    if (t.date) setCalDay(t.date);
+  function goTab(t: Tab) {
+    setTab(t);
   }
   const movePin = useCallback((p: Pin, save: boolean) => { setPin(p); if (save) lsSet(KEYS.pinned, p); }, []);
   const unpin = useCallback(() => { setPin(null); lsSet(KEYS.pinned, null); }, []);
@@ -1075,14 +1051,6 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
     setNote(ask);
     scrollTo(panelRef.current, "start");
   }
-  function startFromHome(code: SubjectCode, taskIds: string[], act: Act = "solve", ask = "") {
-    setTab("subjects");
-    if (code !== current) setPhotos([]);
-    setCurrent(code);
-    setTaskSel(taskIds);
-    setNote(ask);
-    runAction(act, code, ask, taskIds);
-  }
   function newSubject(name = "") {
     setNewName(name);
     setEditing("new");
@@ -1094,14 +1062,6 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
     if (s && subjectMode(s) !== mode) setModeState(subjectMode(s));
     setTab("subjects");
     if (restoreResult(r, true) && r.act === "solve") setWsOpen(true);
-  }
-  function showLast() {
-    setTab("subjects");
-    if (res && (res.text || res.cards.length || res.words.length)) {
-      if (res.act === "solve") setWsOpen(true);
-      return scrollTo(resultRef.current, "start");
-    }
-    if (restoreResult(savedRef.current, true) && savedRef.current?.act === "solve") setWsOpen(true);
   }
 
   // ---------- settings ----------
@@ -1130,7 +1090,6 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
   const explore = mode === "explore";
   const info = modeInfo(mode);
   const cur = current && inMode(current) ? byCode(current) || null : null;
-  const lastRes = res && inMode(res.subject) ? res : null; // an answer from the other mode stays there
   const tileStatus = (s: Subject) => {
     if (subjectMode(s) === "explore") {
       const mine = sessions.filter((x) => x.subject === s.code);
@@ -1284,38 +1243,15 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
       {svc && (!svc.claude || !svc.notion) && <div className="msg warn" role="status">{SETUP_MSG}</div>}
       {tasksErr && <div className="msg bad" role="alert">{tasksErr}</div>}
 
-      {tab === "home" && (
-        <Dashboard
-          mode={mode}
-          subjects={modeSubjects}
-          tasks={tasks && tasks.filter((t) => inMode(t.subject) && t.assigned)}
-          notionOk={!svc || svc.notion}
-          sessions={sessions.filter((x) => inMode(x.subject))}
-          notes={notes && notes.filter((x) => inMode(x.subject))}
-          noteKinds={KIND_LABEL}
-          last={lastRes && (lastRes.text || lastRes.cards.length) ? { title: lastRes.title + (lastRes.task ? " · " + lastRes.task : ""), subject: lastRes.subject } : savedRef.current && inMode(savedRef.current.subject) ? { title: savedRef.current.title + (savedRef.current.task ? " · " + savedRef.current.task : ""), subject: savedRef.current.subject } : null}
-          busy={busy}
-          newCards={tab === "home" ? (loadCache() || []).filter((c) => !c.suspended && c.state === "new").length : 0}
-          onTab={goTab}
-          onAddHomework={() => openAdd()}
-          adding={!!scan?.busy && scan.from === "side"}
-          onOpen={(c) => openSubject(c)}
-          onLearn={(c, ask, act) => startFromHome(c, [], act, ask)}
-          onAsk={(c, ask) => openSubject(c, ask)}
-          onNew={newSubject}
-          onShowLast={showLast}
-          tests={explore ? [] : (tests || []).filter((t) => inMode(t.subject))}
-        />
-      )}
-
       {tab === "subjects" && (
         <section id="paneSubjects" role="tabpanel" aria-labelledby="tabSubjects" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
           <div>
-            <h1>{info.things}</h1>
-            <p className="note">{explore ? "Topics you're learning on your own. Pick one and ask Opti to teach you anything about it." : "Pick a subject to see its homework, solve it, or make a conspect or flashcards."}</p>
+            <h1>{explore ? info.things : "Maths"}</h1>
+            <p className="note">{explore ? "Topics you're learning on your own. Pick one and ask Opti to teach you anything about it." : "Your maths homework: solve it, or make a conspect or flashcards."}</p>
           </div>
 
-          <div className="subjects" aria-label={info.things}>
+          {/* School has only Maths, so it opens straight on it with no subject tiles. */}
+          {explore && <div className="subjects" aria-label={info.things}>
             {modeSubjects.map((s) => {
               const st = tileStatus(s);
               return (
@@ -1326,12 +1262,14 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
                 </button>
               );
             })}
-            <button className="subj addsubj" type="button" disabled={!!svc && !svc.notion} onClick={() => newSubject()}>
-              <span className="plus" aria-hidden="true">+</span>
-              <span className="name">New {info.thing}</span>
-              <span className="st">{svc && !svc.notion ? "Needs Notion" : explore ? "Anything you want to learn" : "Name, kind and features"}</span>
-            </button>
-          </div>
+            {explore && (
+              <button className="subj addsubj" type="button" disabled={!!svc && !svc.notion} onClick={() => newSubject()}>
+                <span className="plus" aria-hidden="true">+</span>
+                <span className="name">New {info.thing}</span>
+                <span className="st">{svc && !svc.notion ? "Needs Notion" : "Anything you want to learn"}</span>
+              </button>
+            )}
+          </div>}
 
           {cur && (
             <div className="card" ref={panelRef}>
@@ -1346,11 +1284,10 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
               {!explore && (() => {
                 const t = (tests || []).filter((x) => x.subject === cur.code && isUpcoming(x))[0];
                 return t && (
-                  <button type="button" className="resume" onClick={() => openTestDay(t)}>
+                  <div className="resume">
                     <span className="swatch" style={{ background: cur.color }} />
                     <span className="txt"><small>Test coming up · {whenText(daysUntilOf(t))}</small><b>{t.name}</b></span>
-                    <span className="go" aria-hidden="true">→</span>
-                  </button>
+                  </div>
                 );
               })()}
 
@@ -1568,7 +1505,7 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
             homework={hw}
             claudeOk={!!svc?.claude}
             onTimer={(label) => { startTimer(eng, "solve", label, []); }}
-            onStudy={(deck) => { setEngOpen(null); studyDeck(deck); }}
+            onStudy={() => setEngOpen(null)}
             onExercises={(mat, n) => { setEngOpen(null); runAction("solve", eng.code, n, taskSel, undefined, mat ? { kind: "homework", text: mat.text, photos: mat.photos } : undefined); }}
             onClose={closeEng}
           />
@@ -1661,27 +1598,6 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
       })()}
       {toDeck && res && res.cards.length > 0 && <SaveToDeck cards={res.cards} deck={res.subject + "::" + (res.title.split(" · ").slice(2).join(" · ") || res.task || "Cards").replace(/::/g, " ").slice(0, 80)} onClose={() => setToDeck(false)} />}
       {pin && <PinnedExercise pin={pin} onChange={movePin} onClose={unpin} />}
-      {tab === "revise" && (
-        <div id="paneRevise" role="tabpanel" aria-labelledby="tabRevise" className="revise">
-          <Flashcards key={deckStart?.deck || ""} notionOk={!svc || svc.notion} claudeOk={!!svc?.claude} start={deckStart} />
-        </div>
-      )}
-      {tab === "stats" && <Homework sessions={sessions.filter((x) => inMode(x.subject))} subjects={modeSubjects} mode={mode} goalMin={goalMin} onGoal={setGoalMin} onDelete={(id) => setSessions((c) => c.filter((x) => x.id !== id))} />}
-      {tab === "timetable" && !explore && ttOpen && <Timetable tt={tt} onSave={setTt} onBack={() => setTtOpen(false)} />}
-      {tab === "timetable" && !explore && !ttOpen && (
-        <Calendar
-          tt={tt}
-          subjects={schoolSubjects}
-          tests={tests}
-          events={events}
-          err={eventsErr}
-          notionOk={!svc || svc.notion}
-          onTests={(f) => setTests((cur) => f(cur || []))}
-          onEvents={(f) => setEvents((cur) => f(cur || []))}
-          onTimetable={() => setTtOpen(true)}
-          start={calDay}
-        />
-      )}
       {tab === "settings" && (
         <Settings
           speed={speed}

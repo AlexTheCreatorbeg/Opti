@@ -355,7 +355,7 @@ const subN = (n: number) => String(n).split("").map((c) => "₀₁₂₃₄₅�
 
 // ---------- Graph ----------
 
-const COLORS = ["#1570D6", "#D95926"];
+const COLORS = ["#111111", "#8A8A8A"];
 
 function Graph({ angle, ans }: { angle: Angle; ans: number }) {
   const [fs, setFs] = useState(["x^2 - 2x - 3", ""]);
@@ -383,14 +383,14 @@ function Graph({ angle, ans }: { angle: Angle; ans: number }) {
     // grid on a 1-2-5 step
     const raw = view.span / 10, mag = 10 ** Math.floor(Math.log10(raw));
     const step = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw)!;
-    g.lineWidth = 1; g.font = "11px Inter, system-ui, sans-serif"; g.fillStyle = "#6B7380";
+    g.lineWidth = 1; g.font = "11px Inter, system-ui, sans-serif"; g.fillStyle = "#727272";
     for (let x = Math.ceil(x0 / step) * step; x <= x0 + view.span; x += step) {
-      g.strokeStyle = Math.abs(x) < step / 2 ? "#9AA3AF" : "#EEF0F3";
+      g.strokeStyle = Math.abs(x) < step / 2 ? "#A3A3A3" : "#EFEFEF";
       g.beginPath(); g.moveTo(px(x), 0); g.lineTo(px(x), H); g.stroke();
       if (Math.abs(x) > step / 2) g.fillText(String(Number(x.toPrecision(6))), px(x) + 3, Math.min(Math.max(py(0) + 13, 13), H - 4));
     }
     for (let y = Math.ceil(y0 / step) * step; y <= y0 + yspan; y += step) {
-      g.strokeStyle = Math.abs(y) < step / 2 ? "#9AA3AF" : "#EEF0F3";
+      g.strokeStyle = Math.abs(y) < step / 2 ? "#A3A3A3" : "#EFEFEF";
       g.beginPath(); g.moveTo(0, py(y)); g.lineTo(W, py(y)); g.stroke();
       if (Math.abs(y) > step / 2) g.fillText(String(Number(y.toPrecision(6))), Math.min(Math.max(px(0) + 4, 4), W - 40), py(y) - 3);
     }
@@ -408,7 +408,7 @@ function Graph({ angle, ans }: { angle: Angle; ans: number }) {
       g.stroke();
     });
     if (hover !== null) {
-      g.strokeStyle = "rgba(16,24,40,.25)"; g.lineWidth = 1; g.setLineDash([4, 4]);
+      g.strokeStyle = "rgba(0,0,0,.25)"; g.lineWidth = 1; g.setLineDash([4, 4]);
       g.beginPath(); g.moveTo(px(hover), 0); g.lineTo(px(hover), H); g.stroke(); g.setLineDash([]);
       funcs.forEach((fn, k) => {
         if (!fn || !("f" in fn)) return;

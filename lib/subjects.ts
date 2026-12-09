@@ -68,8 +68,8 @@ export const CUSTOM_KINDS: { key: SubjectKind; name: string; desc: string; eg: s
   { key: "lang", name: "Foreign language", desc: "Grammar rules, practice sentences and full answers with translations", eg: "German, Russian, French" },
 ];
 
-// Colours for new subjects, picked to sit well next to the built-in five on the white UI.
-export const PALETTE = ["#8b6cf0", "#2bb3c0", "#e0a020", "#e2557a", "#5bb85d", "#d0663b", "#4f7ee8", "#b06fd8", "#9aa3ad"];
+// Greys for new subjects and topics: Opti is black and white.
+export const PALETTE = ["#111111", "#3A3A3A", "#5C5C5C", "#7A7A7A", "#969696", "#2A2A2A", "#4B4B4B", "#6B6B6B", "#A0A0A0"];
 
 export const BUILTIN_CODES = new Set(SUBJECTS.map((s) => s.code));
 export const CODE_RE = /^[A-Z0-9]{2,5}$/;
