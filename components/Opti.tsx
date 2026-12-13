@@ -1,96 +1,49 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CLAUDE_COPY, UiError, claudeErr, getJson, readStream } from "@/lib/client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CLAUDE_COPY, UiError, claudeErr, getJson } from "@/lib/client";
 import { photoError, readPhoto } from "@/lib/photos";
-import { cardsPrompt, physPartPrompt, physSectionLine, physSolvePrompt, physSplitPrompt, conspectPrompt, exploreCardsPrompt, exploreConspectPrompt, learnPartPrompt, learnPrompt, materialLine, photoLine, solveMapPrompt, solvePartPrompt, stepWorkPrompt, mathDiagramPrompt, solvePrompt, type MaterialKind } from "@/lib/prompts";
-import { cleanMap, cleanSlots, mapsToMd, splitExercise, type MapSlot } from "@/lib/solveMap";
+import { materialLine, mathDiagramPrompt, photoLine, solveMapPrompt, stepWorkPrompt } from "@/lib/prompts";
+import { cleanMap, cleanSlots, mapsToMd, type MapSlot } from "@/lib/solveMap";
 import { cleanWork } from "@/lib/stepWork";
 import { cleanDiagram } from "@/lib/mathDiagram";
-import { PHYS_SECTIONS, chunkParts, cleanPhys, joinSections, cleanPhysSlots, cleanSplit, physSlotsToMd, wholePhys, type PhysExercise, type PhysSlot } from "@/lib/physSolve";
 import { KEYS, lsGet, lsSet, newId } from "@/lib/storage";
-import { DEFAULT_LAYOUT, loadSpeed, sameLayout, saveSpeed, type Layout, type Speed } from "@/lib/layout";
-import { PART_HEAD, PART_KEYS, joinParts, partLabel, splitSolve, type PartKey } from "@/lib/solveParts";
-import { ACT_NAME, FEATURES, MODES, SUBJECTS, TITLES, featureInfo, findSubject, modeInfo, subjectByCode, subjectColor, subjectMode, type Act, type Feature, type Mode, type Subject, type SubjectCode } from "@/lib/subjects";
+import { subjectByCode, type Subject } from "@/lib/subjects";
 import { clock, dayKey } from "@/lib/time";
-import { cleanTT, type Day } from "@/lib/timetable";
-import { daysUntil as daysUntilOf, isUpcoming, whenText } from "@/lib/tests";
-import { nameNotes } from "@/lib/notebook";
-import { elapsed, type Active, type Card, type Note, type NoteRow, type Offer, type Photo, type SavedResult, type Session, type TaskRow, type TaskStatus, type TestRow, type EventRow, type FoundExercise, type VocabWord } from "@/lib/types";
+import { elapsed, type Active, type Photo, type SavedResult, type Session, type TaskRow, type TaskStatus, type FoundExercise } from "@/lib/types";
 import AddHomework, { type AddInput } from "./AddHomework";
 import BottomBar from "./BottomBar";
-import { SaveToDeck } from "./CardSheets";
-import DevLog from "./DevLog";
-import EngSolve from "./EngSolve";
-import { ENG_KEYS, ENG_SKILLS, type EngSkill } from "@/lib/engSolve";
 import PhotoTasks, { type PhotoPick } from "./PhotoTasks";
 import PinnedExercise, { fitPin, newPin, type Pin } from "./PinnedExercise";
-import Prose from "./Prose";
-import Settings from "./Settings";
-import PhysSolve from "./PhysSolve";
 import SolveMap from "./SolveMap";
-import SolveWorkspace from "./SolveWorkspace";
-import SubjectEditor from "./SubjectEditor";
 import { useArmed } from "./useArmed";
 import Logo from "./Logo";
 
-// The language a subject's notes are named in.
-const noteLang = (s: Subject): "lt" | "en" => (s.lang === "en" || s.kind === "eng" ? "en" : "lt");
+// Opti is one feature: Solve. It solves maths homework (from Notion or a photo) as a
+// Solve Map, with the tutor chat, calculator and check questions inside the map.
 
-type Tab = "subjects" | "settings";
-// The rail's tabs: just the subjects (topics in Explore) and Settings. The app opens on Subjects.
-const tabsFor = (mode: Mode): [Tab, string, string][] => [
-  ["subjects", "tabSubjects", modeInfo(mode).things],
-  ["settings", "tabSettings", "Settings"],
-];
-// School keeps only Maths; the other built-in subjects are hidden (their Notion data stays).
-const SCHOOL_CODES = new Set(["MTH"]);
-const shown = (s: Subject) => subjectMode(s) === "explore" || SCHOOL_CODES.has(s.code);
-// Black and white: every subject colour becomes a grey of the same lightness (Maths is black).
-function grey(c: string) {
-  const m = /^#([0-9a-f]{6})$/i.exec(c);
-  if (!m) return "#111111";
-  const n = parseInt(m[1], 16), v = Math.round(0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255));
-  const g = Math.min(v, 150).toString(16).padStart(2, "0");
-  return "#" + g + g + g;
+// How hard Claude thinks: the last choice on this device (from the old Settings), else Fast.
+function loadSpeed() {
+  const v = lsGet<string>(KEYS.speed, "fast");
+  return v === "fastest" || v === "thorough" ? v : "fast";
 }
 
-// The rail's tab icons (24 px line icons, drawn in the text colour).
-const GEAR = <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></>;
-const TAB_ICON: Record<Tab, React.ReactNode> = {
-  // a cog: settings
-  settings: GEAR,
-  // four tiles: one per subject
-  subjects: <><rect x="3.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.8" /></>,
-};
-const HASH: Record<string, Tab> = { "#settings": "settings", "#subjects": "subjects" };
+// Maths, in black.
+const MATHS: Subject = { ...subjectByCode("MTH")!, color: "#111111" };
+const CODE = MATHS.code;
+const TUTOR = { subject: MATHS.name, lang: MATHS.lang } as const;
 
 const SETUP_MSG = "Opti needs its keys. Add ANTHROPIC_API_KEY and NOTION_TOKEN to .env.local (see .env.example), then restart the dev server.";
-const MATERIAL_LABEL: Record<MaterialKind, string> = { homework: "Homework from photo", material: "Study material" };
 
 interface Result {
-  subject: SubjectCode;
-  act: Act | null;
   title: string;
   task: string; // the task's label, e.g. for the pinned exercise
-  writing: PartKey[]; // Solve: the parts still being written
-  view: "answer" | "cards" | "vocab" | null;
   text: string;
-  cards: Card[];
-  words: VocabWord[];
   err: string;
   tnote: string;
   status: string;
-  maps?: MapSlot[]; // maths Solve: a Solve Map per exercise; unset for other answers
-  phys?: PhysSlot[]; // physics Solve: a textbook-style solution per exercise; unset for other answers
+  maps: MapSlot[]; // a Solve Map per exercise
 }
-
-// Maths homework is solved as a Solve Map instead of the four blocks.
-const usesMap = (s: Subject) => s.kind === "calc" && subjectMode(s) === "school";
-// Physics homework is solved the textbook's way (Duota, Sprendimas, Atsakymas) with a diagram.
-const usesPhys = (s: Subject) => s.kind === "phys" && subjectMode(s) === "school";
-// English Solve is four skills: Vocabulary, Reading, Writing and Exercises (see EngSolve.tsx).
-const usesEng = (s: Subject) => s.kind === "eng" && subjectMode(s) === "school";
 
 // The line under a finished Solve Map, before it is opened.
 function mapNote(maps: MapSlot[], busy: boolean) {
@@ -102,57 +55,25 @@ function mapNote(maps: MapSlot[], busy: boolean) {
   return `Your solve map is ready: one method in ${m.steps.length} ${m.steps.length === 1 ? "step" : "steps"}${m.cases.length ? `, ${m.cases.length} special ${m.cases.length === 1 ? "case" : "cases"}` : ""}, ${m.parts.length} ${m.parts.length === 1 ? "part" : "parts"}.`;
 }
 
-// One physics exercise (a Notion task, or the attached material) to read and solve.
-// local: the exercise already split from Notion text; else Claude reads it with splitPrompt.
-interface PhysJob {
-  task: string;
-  exercise: string;
-  content: string; // the Notion page, sent with every request
-  note: string;
-  extra: string; // the line about photos or material
-  media: { images: { data: string; mediaType: string }[]; pagePhotos: string[] };
-  local: PhysExercise | null;
-  splitPrompt: string;
-  wholePrompt: string;
-}
-
-// The line under a finished physics solution, before it is opened.
-function physNote(slots: PhysSlot[], busy: boolean) {
-  const done = slots.filter((x) => x.sol);
-  if (busy) return slots.length > 1 ? `Solving ${slots.length} exercises (${done.length} ready)…` : "Solving the exercise and drawing the diagram…";
-  if (!done.length) return "No solution this time.";
-  if (done.length > 1) return `Your ${done.length} solutions are ready, one per exercise.`;
-  const p = done[0].sol!;
-  return `Your solution is ready: a simple example, ${p.formulas.length} ${p.formulas.length === 1 ? "formula" : "formulas"}, the quantities to find and the full solution with a diagram.`;
-}
-
-// A result saved on this device, shown again.
+// Only maths Solve Maps are shown again; older saves of other kinds are left alone.
+const isMap = (r: SavedResult | null | undefined): r is SavedResult => !!r && r.act === "solve" && r.subject === CODE && !!r.map;
 const fromSaved = (r: SavedResult): Result => ({
-  subject: r.subject,
-  act: r.act,
-  title: r.title || r.subject + " · " + (ACT_NAME[r.act] || "Result"),
+  title: r.title || "Solve",
   task: r.task || "",
-  writing: [],
-  view: r.cards?.length ? "cards" : r.words?.length ? "vocab" : "answer",
   text: r.text || "",
-  cards: r.cards || [],
-  words: r.words || [],
   err: "",
   tnote: "",
   status: "",
-  ...(r.map ? { maps: cleanSlots(r.map, r.task || "") } : {}),
-  ...(r.phys ? { phys: cleanPhysSlots(r.phys, r.task || "") } : {}),
+  maps: cleanSlots(r.map!, r.task || ""),
 });
-const hasContent = (r: SavedResult) => !!(r.text || r.cards?.length || r.words?.length);
 
 // The toolbar's Tasks list: the Solves made lately, newest first, kept on this device.
 const HISTORY_MAX = 12;
 const sameSolve = (a: SavedResult, b: SavedResult) => a.subject === b.subject && a.task === b.task && a.title === b.title;
 function loadHistory(saved: SavedResult | null): SavedResult[] {
   const h = lsGet<SavedResult[]>(KEYS.history, []);
-  const list = Array.isArray(h) ? h.filter((r) => r && r.subject && r.act === "solve" && hasContent(r)) : [];
-  // The last Solve from before the list existed starts it off.
-  if (saved && saved.act === "solve" && hasContent(saved) && !list.some((r) => sameSolve(r, saved))) list.unshift(saved);
+  const list = Array.isArray(h) ? h.filter(isMap) : [];
+  if (isMap(saved) && !list.some((r) => sameSolve(r, saved))) list.unshift(saved);
   return list.sort((a, b) => b.at - a.at).slice(0, HISTORY_MAX);
 }
 // Saves the list, dropping the oldest Solves while the browser's storage is full.
@@ -161,8 +82,7 @@ function storeHistory(list: SavedResult[]) {
   while (!lsSet(KEYS.history, l) && l.length > 1) l.pop();
 }
 
-
-interface Scan { from: "panel" | "side"; subject: SubjectCode | null; busy: boolean; text: string; bad: boolean }
+interface Scan { busy: boolean; text: string; bad: boolean }
 
 const smooth = (): ScrollBehavior => (typeof window !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 const scrollTo = (el: HTMLElement | null, block: ScrollLogicalPosition) => requestAnimationFrame(() => el?.scrollIntoView({ behavior: smooth(), block }));
@@ -183,67 +103,41 @@ function defaultTask(list: TaskRow[]): TaskRow | null {
 function loadInitial() {
   const active = lsGet<Active | null>(KEYS.active, null);
   const saved = lsGet<SavedResult | null>(KEYS.result, null);
-  const tim = lsGet<unknown>(KEYS.timetable, null);
-  const restore = active && saved && saved.subject === active.subject && hasContent(saved) ? saved : null;
-  const res: Result | null = restore ? fromSaved(restore) : null;
   return {
-    tab: HASH[location.hash] || ("subjects" as Tab),
-    mode: (lsGet<string>(KEYS.mode, "school") === "explore" ? "explore" : "school") as Mode,
     sessions: lsGet<Session[]>(KEYS.sessions, []),
-    goalMin: lsGet<number | null>(KEYS.goal, null),
-    tt: tim ? cleanTT(tim) : null,
     pin: (() => { const p = lsGet<Pin | null>(KEYS.pinned, null); return p && p.md ? fitPin(p) : null; })(),
-    active,
+    active: active && active.subject === CODE ? active : null,
     saved,
-    res,
+    res: active && isMap(saved) ? fromSaved(saved) : null,
   };
 }
 
-export default function Opti({ email, owner }: { email: string; owner: boolean }) {
+export default function Opti() {
   const [init] = useState(loadInitial);
-  const [tab, setTab] = useState<Tab>(init.tab);
-  const [mode, setModeState] = useState<Mode>(init.mode);
   const [svc, setSvc] = useState<{ claude: boolean; notion: boolean } | null>(null);
   const [tasks, setTasks] = useState<TaskRow[] | null>(null);
   const [tasksErr, setTasksErr] = useState("");
-  const [notes, setNotes] = useState<NoteRow[] | null>(null);
-  const [tests, setTests] = useState<TestRow[] | null>(null);
-  const [, setEvents] = useState<EventRow[] | null>(null); // school events (kept loaded; the Calendar tab is gone)
-  const [, setEventsErr] = useState("");
-  // School opens straight on Maths, its only subject.
-  const [current, setCurrent] = useState<SubjectCode | null>(init.res?.subject && (SCHOOL_CODES.has(init.res.subject) || init.mode === "explore") ? init.res.subject : init.mode === "school" ? "MTH" : null);
   const [taskSel, setTaskSel] = useState<string[]>([]); // ticked task ids; none = the latest unfinished
   const [note, setNote] = useState("");
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [photoErr, setPhotoErr] = useState("");
   const [scan, setScan] = useState<Scan | null>(null);
-  const [found, setFound] = useState<(PhotoPick & { from: Scan["from"]; images: Photo[] }) | null>(null);
+  const [found, setFound] = useState<(PhotoPick & { images: Photo[] }) | null>(null);
   const [pickSaving, setPickSaving] = useState(false);
   const [pickErr, setPickErr] = useState("");
   const [res, setRes] = useState<Result | null>(init.res);
   const [busy, setBusy] = useState(false);
-  const [ci, setCi] = useState(0);
-  const [showAns, setShowAns] = useState(false);
   const [copyLbl, setCopyLbl] = useState("Copy");
-  const [engOpen, setEngOpen] = useState<EngSkill | null>(null); // English Solve, open on this skill
   const [pin, setPin] = useState<Pin | null>(init.pin); // exercise pinned on screen
-  const [runNo, setRunNo] = useState(0); // a new answer starts the Solve workspace fresh
-  const [wsOpen, setWsOpen] = useState(false); // the Solve workspace
-  const [layout, setLayout] = useState<Layout>(DEFAULT_LAYOUT); // this solution's layout
-  const [speed, setSpeed] = useState<Speed>(loadSpeed);
+  const [runNo, setRunNo] = useState(0); // a new answer starts the Solve Map fresh
+  const [wsOpen, setWsOpen] = useState(false); // the Solve Map
+  const [speed] = useState(loadSpeed);
   const closeWs = useCallback(() => setWsOpen(false), []);
-  const closeEng = useCallback(() => setEngOpen(null), []);
 
-  const [sessions, setSessions] = useState<Session[]>(init.sessions);
+  const [, setSessions] = useState<Session[]>(init.sessions);
   const [active, setActiveState] = useState<Active | null>(init.active);
-  const [goalMin, setGoalMin] = useState<number | null>(init.goalMin);
-  const [tt, setTt] = useState<Day[] | null>(init.tt);
-  const [offer, setOffer] = useState<Offer | null>(null);
   const [, setTick] = useState(0);
   const [discardArmed, armDiscard] = useArmed();
-  const [clearArmed, armClear] = useArmed();
-  const [clearing, setClearing] = useState(false);
-  const [clearMsg, setClearMsg] = useState<{ subject: SubjectCode; text: string; bad: boolean } | null>(null);
 
   const activeRef = useRef<Active | null>(init.active);
   const savedRef = useRef<SavedResult | null>(init.saved);
@@ -251,23 +145,9 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
   const ctlRef = useRef<AbortController | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
-  const tabsRef = useRef<HTMLDivElement>(null);
   const attachRef = useRef<HTMLInputElement>(null);
   const scanRef = useRef<HTMLInputElement>(null);
-  const [adding, setAdding] = useState(false); // the Add material sheet
-  const [custom, setCustom] = useState<Subject[]>(() => lsGet<Subject[]>(KEYS.subjects, [])); // the student's own subjects
-  const [editing, setEditing] = useState<Subject | "new" | null>(null); // the subject editor
-  const [newName, setNewName] = useState(""); // a name suggested for a new topic
-  const [toDeck, setToDeck] = useState(false); // the Add to deck sheet for a result's flashcards
-  const subjects = useMemo(() => SUBJECTS.concat(custom).filter(shown).map((s) => ({ ...s, color: s.code === "MTH" ? "#111111" : grey(s.color) })), [custom]);
-  // Everything shown belongs to the current mode; the rest waits in the other one.
-  const modeSubjects = useMemo(() => subjects.filter((s) => subjectMode(s) === mode), [subjects, mode]);
-  const schoolSubjects = useMemo(() => subjects.filter((s) => subjectMode(s) === "school"), [subjects]);
-  const inMode = (code: string) => modeSubjects.some((s) => s.code === code);
-  const byCode = (code: string) => findSubject(subjects, code);
-  // The tutor chat in Solve: the subject's name and the language Claude answers in.
-  const tutorFor = (code: string) => { const s = byCode(code); return { subject: s?.name || code, lang: s?.lang || "lt" } as const; };
-  const closeEditor = useCallback(() => setEditing(null), []);
+  const [adding, setAdding] = useState(false); // the Add homework sheet
   const closeAdd = useCallback(() => setAdding(false), []);
   // On a phone, Add homework opens the camera straight away; the shot lands in the sheet.
   const camRef = useRef<HTMLInputElement>(null);
@@ -284,22 +164,6 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
     setActiveState(a);
     lsSet(KEYS.active, a);
   }, []);
-  useEffect(() => { lsSet(KEYS.sessions, sessions); }, [sessions]);
-  useEffect(() => { lsSet(KEYS.goal, goalMin); }, [goalMin]);
-  useEffect(() => { lsSet(KEYS.timetable, tt ? { days: tt } : null); }, [tt]);
-  // The mode tints the whole page (see globals.css), dialogs included.
-  useEffect(() => { document.documentElement.dataset.mode = mode; lsSet(KEYS.mode, mode); }, [mode]);
-
-  function setMode(m: Mode) {
-    if (m === mode) return;
-    setModeState(m);
-    setOffer(null);
-    const keep = current && findSubject(subjects, current) && subjectMode(findSubject(subjects, current)!) === m;
-    if (!keep) { setCurrent(m === "school" ? "MTH" : null); setTaskSel([]); setPhotos([]); setNote(""); }
-  }
-  function goTab(t: Tab) {
-    setTab(t);
-  }
   const movePin = useCallback((p: Pin, save: boolean) => { setPin(p); if (save) lsSet(KEYS.pinned, p); }, []);
   const unpin = useCallback(() => { setPin(null); lsSet(KEYS.pinned, null); }, []);
 
@@ -307,9 +171,10 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
   const loadTasks = useCallback(async () => {
     try {
       const j = await getJson("/api/tasks");
-      setTasks(j.tasks as TaskRow[]);
+      const list = (j.tasks as TaskRow[]).filter((t) => t.subject === CODE);
+      setTasks(list);
       setTasksErr("");
-      return j.tasks as TaskRow[];
+      return list;
     } catch (e) {
       setTasksErr((e as Error).message);
       setTasks((t) => t ?? []);
@@ -317,113 +182,32 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
     }
   }, []);
 
-  const loadSubjects = useCallback(async () => {
-    try {
-      const j = await getJson("/api/subjects");
-      setCustom(j.subjects as Subject[]);
-      lsSet(KEYS.subjects, j.subjects);
-    } catch {
-      // Keeps the copy saved on this device; the built-in subjects work either way.
-    }
-  }, []);
-
-  const loadNotes = useCallback(async () => {
-    try {
-      const j = await getJson("/api/notes");
-      setNotes(j.notes as NoteRow[]);
-    } catch {
-      setNotes((n) => n ?? []);
-    }
-  }, []);
-
-  const loadTests = useCallback(async () => {
-    try {
-      const j = await getJson("/api/tests");
-      setTests(j.tests as TestRow[]);
-    } catch {
-      setTests((t) => t ?? []);
-    }
-  }, []);
-
-  const loadEvents = useCallback(async () => {
-    try {
-      const j = await getJson("/api/events");
-      setEvents(j.events as EventRow[]);
-      setEventsErr("");
-    } catch (e) {
-      setEventsErr((e as Error).message);
-      setEvents((t) => t ?? []);
-    }
-  }, []);
-
-  // Notes saved in this browser before the Notebook moved to Notion go there once.
-  const moveLocalNotes = useCallback(async (seedNotes: Note[], list: TaskRow[] | null) => {
-    if (lsGet(KEYS.notesMoved, false)) return;
-    const local = lsGet<Note[]>(KEYS.notes, []);
-    const all = local.concat(seedNotes.filter((x) => !local.some((l) => l.id === x.id)));
-    for (const n of all.sort((a, b) => a.created - b.created)) {
-      const t = (list || []).find((x) => x.subject === n.subject && x.title === n.task);
-      await getJson("/api/notes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subject: n.subject, kind: n.kind, title: n.title, taskId: t?.id || null, md: n.md }),
-      });
-    }
-    lsSet(KEYS.notesMoved, true);
-  }, []);
-
-  // ---------- result restore ----------
-  const restoreResult = useCallback((r: SavedResult | null, scroll: boolean) => {
-    if (!r || !r.subject || !hasContent(r)) return false;
-    setCurrent(r.subject);
-    setNote("");
-    if (r.cards?.length) { setCi(0); setShowAns(false); }
-    setRes(fromSaved(r));
-    setRunNo((n) => n + 1);
-    if (scroll) scrollTo(resultRef.current, "start");
-    return true;
-  }, []);
-
   function saveResult(r: Omit<SavedResult, "at">) {
-    const doc: SavedResult = { ...r, map: r.map || null, phys: r.phys || null, text: r.text ? r.text.slice(0, 120000) : null, cards: r.cards ? r.cards.slice(0, 60) : null, words: r.words ? r.words.slice(0, 60) : null, at: Date.now() };
+    const doc: SavedResult = { ...r, map: r.map || null, text: r.text ? r.text.slice(0, 120000) : null, at: Date.now() };
     savedRef.current = doc;
     lsSet(KEYS.result, doc);
-    if (doc.act === "solve" && hasContent(doc)) {
-      setHistory((h) => {
-        const next = [doc, ...h.filter((x) => !sameSolve(x, doc))].slice(0, HISTORY_MAX);
-        storeHistory(next);
-        return next;
-      });
-    }
+    setHistory((h) => {
+      const next = [doc, ...h.filter((x) => !sameSolve(x, doc))].slice(0, HISTORY_MAX);
+      storeHistory(next);
+      return next;
+    });
   }
 
   // ---------- start-up ----------
   useEffect(() => {
     let cancelled = false;
+    // Data from the removed features stays in Notion; the old per-browser copies go.
+    for (const k of [KEYS.mode, KEYS.subjects, KEYS.timetable, KEYS.goal, KEYS.notes, KEYS.topics, KEYS.cards, KEYS.cardsPending, KEYS.decks, KEYS.cardLog, KEYS.buried, KEYS.cardType, KEYS.hint, KEYS.devlog, KEYS.recall, "opti-user"]) lsSet(k, null);
     fetch("/api/status", { cache: "no-store" })
       .then((r) => r.json())
-      .then(async (st: { claude: boolean; notion: boolean; seed: { timetable?: unknown; sessions?: Session[]; notes?: Note[] } | null }) => {
+      .then((st: { claude: boolean; notion: boolean }) => {
         if (cancelled) return;
         setSvc({ claude: st.claude, notion: st.notion });
-        // One-time carry-over of the data saved in the claude.ai artifact.
-        if (st.seed && !lsGet(KEYS.seeded, false)) {
-          const seed = st.seed;
-          if (seed.sessions?.length) setSessions((cur) => cur.concat(seed.sessions!.filter((x) => !cur.some((c) => c.id === x.id))));
-          if (seed.timetable) setTt((cur) => (cur?.length ? cur : cleanTT(seed.timetable)));
-          lsSet(KEYS.seeded, true);
-        }
-        if (!st.notion) return;
-        loadSubjects();
-        loadTests();
-        loadEvents();
-        const list = await loadTasks();
-        if (cancelled) return;
-        if (list) await moveLocalNotes(st.seed?.notes || [], list).catch(() => {});
-        if (!cancelled) loadNotes();
+        if (st.notion) loadTasks();
       })
       .catch(() => { if (!cancelled) setSvc({ claude: false, notion: false }); });
     return () => { cancelled = true; };
-  }, [loadTasks, loadNotes, loadSubjects, loadTests, loadEvents, moveLocalNotes]);
+  }, [loadTasks]);
 
   // Clock tick while a timer runs.
   useEffect(() => {
@@ -432,22 +216,11 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
     return () => clearInterval(t);
   }, [active]);
 
-  // ---------- subjects ----------
-  const subjTasks = (code: SubjectCode) => (tasks || []).filter((t) => t.subject === code);
-
-  function pick(code: SubjectCode) {
-    if (code !== current) { setTaskSel([]); setPhotos([]); setPhotoErr(""); }
-    setCurrent(code);
-    setNote("");
-    scrollTo(panelRef.current, "nearest");
-  }
-
-  // A new timer waits at 0:00 until Start is pressed; studying for a test starts it at once.
-  function startTimer(s: Subject, act: Act, label: string, taskIds: string[], testId?: string) {
-    const a = activeRef.current;
-    if (a) return a.subject === s.code && !testId ? "" : `Your ${a.subject} timer is still running. Press Finished on it to start a new one.`;
+  // A new timer waits at 0:00 until Start is pressed.
+  function startTimer(label: string, taskIds: string[]) {
+    if (activeRef.current) return "";
     const now = Date.now();
-    setActive({ subject: s.code, act, task: label, taskId: taskIds[0] || null, taskIds, ...(testId ? { testId } : {}), start: now, pausedMs: 0, pausedAt: testId ? null : now });
+    setActive({ subject: CODE, act: "solve", task: label, taskId: taskIds[0] || null, taskIds, start: now, pausedMs: 0, pausedAt: now });
     return "";
   }
   // Start, or stop, the running timer.
@@ -459,80 +232,13 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
 
   const patch = (p: Partial<Result>) => setRes((r) => (r ? { ...r, ...p } : r));
 
-  // Repaints at most every 900 ms so MathJax keeps up with a stream.
-  function painter(paint: () => void) {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let last = 0;
-    const run = () => { timer = null; last = Date.now(); paint(); };
-    return {
-      schedule: () => { if (!timer) timer = setTimeout(run, Math.max(0, 900 - (Date.now() - last))); },
-      stop: () => { if (timer) clearTimeout(timer); timer = null; },
-    };
-  }
-
-  // Streams the answer into the result.
-  async function streamAnswer(body: object): Promise<string | null> {
-    const ctl = new AbortController();
-    ctlRef.current = ctl;
-    let text = "";
-    const p = painter(() => patch({ text, view: "answer", status: "" }));
-    const out = await streamText(body, ctl.signal, (t) => { text = t; p.schedule(); });
-    p.stop();
-    if (text) patch({ text, view: "answer", status: "" });
-    return out;
-  }
-
-  // Reads one of Claude's streams, calling onText with the text so far. Problems
-  // are shown on the result; returns the whole text, or null when it failed.
-  async function streamText(body: object, signal: AbortSignal, onText: (text: string) => void): Promise<string | null> {
-    const r = await readStream(body, signal, onText);
-    if (r.err) patch({ err: r.err });
-    return r.text;
-  }
-
-  // Solve and Learn: opens the workspace and fills its blocks. The exercise (or the
-  // topic) shows at once when Opti already has it. On the faster settings the other
-  // parts are written by separate requests at the same time, each into its own block;
-  // Thorough writes one answer, part by part.
-  async function runSolve(s: Subject, o: { known: string; partPrompt: (k: PartKey) => string; wholePrompt: string; media: object; title: string; label: string; taskId: string | null }) {
-    setLayout(DEFAULT_LAYOUT); // every new solution opens in Opti's default layout
-    setWsOpen(true);
-    let text: string | null;
-    if (speed === "thorough") {
-      text = await streamAnswer({ prompt: o.wholePrompt, ...o.media });
-    } else {
-      const ctl = new AbortController();
-      ctlRef.current = ctl;
-      const raw: Partial<Record<PartKey, string>> = o.known ? { exercise: o.known } : {};
-      const want = PART_KEYS.filter((k) => !raw[k]);
-      // A part shows once its heading line is complete, so it never lands in the wrong block.
-      const joined = () => joinParts(Object.fromEntries(Object.entries(raw).filter(([k, t]) => k === "exercise" && o.known ? true : t!.includes("\n"))));
-      const p = painter(() => patch({ text: joined(), view: "answer", status: "" }));
-      patch({ text: joined(), view: "answer", writing: want });
-      const effort = speed === "fastest" ? "low" : "medium";
-      const outs = await Promise.all(want.map(async (k) => {
-        const out = await streamText({ prompt: o.partPrompt(k), ...o.media, effort }, ctl.signal, (t) => { raw[k] = t; p.schedule(); });
-        setRes((r) => (r ? { ...r, writing: r.writing.filter((x) => x !== k) } : r));
-        return out;
-      }));
-      p.stop();
-      for (const k of want) if (raw[k] && !raw[k]!.includes("\n")) raw[k] += "\n";
-      text = joinParts(raw);
-      patch({ text, view: "answer", status: "", writing: [] });
-      if (outs.every((x) => x == null)) text = null;
-    }
-    if (text == null) return;
-    saveResult({ subject: s.code, act: "solve", task: o.label, title: o.title, text, cards: null });
-  }
-
-  // Maths Solve: Claude answers with a Solve Map (JSON), drawn as a graph: one map per
-  // exercise, written side by side. The maps are also kept as an ordinary Solve answer in
-  // Markdown, for Copy and the Notebook.
-  async function runMap(s: Subject, o: { jobs: { task: string; exercise: string; prompt: string; workPrompt: string; diagramPrompt: string; media: object }[]; title: string; label: string; taskId: string | null }) {
+  // Claude answers with a Solve Map (JSON), drawn as a graph: one map per exercise,
+  // written side by side. The maps are also kept in Markdown, for Copy.
+  async function runMap(o: { jobs: { task: string; exercise: string; prompt: string; workPrompt: string; diagramPrompt: string; media: object }[]; title: string; label: string }) {
     setWsOpen(true);
     const many = o.jobs.length > 1;
     let slots: MapSlot[] = o.jobs.map((j) => ({ task: j.task, exercise: j.exercise, map: null }));
-    patch({ maps: slots, view: "answer", status: many ? `Claude is building ${o.jobs.length} solve maps, one per exercise… this can take a minute or two.` : "Claude is solving the exercise and building the map… this can take a minute or two." });
+    patch({ maps: slots, status: many ? `Claude is building ${o.jobs.length} solve maps, one per exercise… this can take a minute or two.` : "Claude is solving the exercise and building the map… this can take a minute or two." });
     const ctl = new AbortController();
     ctlRef.current = ctl;
     const effort = speed === "fastest" ? "low" : speed === "thorough" ? "high" : "medium";
@@ -540,12 +246,13 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
       slots = slots.map((v, k) => (k === i ? { ...v, ...x } : v));
       patch({ maps: slots });
     };
+    const ask = (kind: string, prompt: string, media: object) =>
+      fetch("/api/claude/json", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, prompt, ...media, effort }), signal: ctl.signal });
     // The General solution's teaching (theory, every rule, a really simple example with
-    // every step explained) and its picture: each its own small request next to the map,
-    // so none waits for another.
+    // every step explained) and its picture: each its own small request next to the map.
     const work = (job: (typeof o.jobs)[number], i: number) => (async () => {
       try {
-        const r = await fetch("/api/claude/json", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "stepwork", prompt: job.workPrompt, ...job.media, effort }), signal: ctl.signal });
+        const r = await ask("stepwork", job.workPrompt, job.media);
         const j = await r.json().catch(() => ({}));
         if (!r.ok) return set(i, { work: null, workErr: claudeErr(j.code) });
         if (j.data?.error) return set(i, { work: null, workErr: String(j.data.error) });
@@ -559,7 +266,7 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
     // No picture (not needed, or it failed) simply means none is shown.
     const picture = (job: (typeof o.jobs)[number], i: number) => (async () => {
       try {
-        const r = await fetch("/api/claude/json", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "mathdiagram", prompt: job.diagramPrompt, ...job.media, effort }), signal: ctl.signal });
+        const r = await ask("mathdiagram", job.diagramPrompt, job.media);
         const j = await r.json().catch(() => ({}));
         set(i, { diagram: r.ok ? cleanDiagram(j.data) : null });
       } catch (e) {
@@ -570,8 +277,7 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
     await Promise.all(o.jobs.map(async (job, i) => {
       const steps = work(job, i), drawing = picture(job, i);
       try {
-        const r = await fetch("/api/claude/json", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "solvemap", prompt: job.prompt, ...job.media, effort }), signal: ctl.signal });
-        if (r.status === 401) location.replace("/login");
+        const r = await ask("solvemap", job.prompt, job.media);
         const j = await r.json().catch(() => ({}));
         if (!r.ok) return set(i, { err: claudeErr(j.code) });
         if (j.data?.error) return set(i, { err: String(j.data.error) });
@@ -589,142 +295,37 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
     const text = mapsToMd(slots);
     const title = many ? o.title : o.title + " · " + done[0].map!.title;
     patch({ text, title });
-    saveResult({ subject: s.code, act: "solve", task: o.label, title, text, cards: null, map: done });
+    saveResult({ subject: CODE, act: "solve", task: o.label, title, text, map: done });
   }
 
-  // Physics Solve: Claude answers with a textbook-style solution (JSON) and a diagram.
-  // A big exercise is too much for one answer, so Opti first reads the material into its
-  // separate exercises and their parts (Notion text it splits itself; photos and material
-  // Claude reads quickly), then solves each exercise a few parts at a time, side by side,
-  // each piece in its own tab. Also kept as an ordinary Solve answer in Markdown, for Copy
-  // and the Notebook.
-  async function runPhys(s: Subject, o: { jobs: PhysJob[]; title: string; label: string; taskId: string | null }) {
-    setWsOpen(true);
-    type Row = { job: number; slot: PhysSlot };
-    let rows: Row[] = o.jobs.map((j, i) => ({ job: i, slot: { task: j.task, exercise: j.exercise, sol: null } }));
-    const show = () => patch({ phys: rows.map((r) => r.slot) });
-    patch({ phys: rows.map((r) => r.slot), view: "answer", status: "Reading the exercise and its parts…" });
-    const ctl = new AbortController();
-    ctlRef.current = ctl;
-    const effort = speed === "fastest" ? "low" : speed === "thorough" ? "high" : "medium";
-    const ask = async (kind: "physsplit" | "physsolve", prompt: string, media: object, section?: string) => {
-      const r = await fetch("/api/claude/json", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, section, prompt, ...media, effort }), signal: ctl.signal });
-      if (r.status === 401) location.replace("/login");
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new UiError(r.status === 504 ? "This took Claude too long. Try again, or switch Solve to Fastest in Settings." : claudeErr(j.code));
-      if (j.data?.error) throw new UiError(String(j.data.error));
-      return j.data as unknown;
-    };
-    const fail = (e: unknown, what: string) => {
-      if ((e as Error).name === "AbortError") throw e;
-      return e instanceof UiError ? e.message : `Something went wrong with ${what}. Try again.`;
-    };
-
-    // 1. Each job as its exercises, each exercise as pieces of a few parts.
-    const pieces = await Promise.all(o.jobs.map(async (job) => {
-      let exs: PhysExercise[] = [];
-      if (job.local) exs = [job.local];
-      else {
-        try { exs = cleanSplit(await ask("physsplit", job.splitPrompt, job.media)); } catch (e) { fail(e, "reading the exercise"); }
-      }
-      // Couldn't read it apart: solve it whole, as before.
-      // whole: the piece is a whole exercise, so one part means no parts at all.
-      if (!exs.length) return [{ task: job.task, exercise: job.exercise, prompt: job.wholePrompt, whole: true }];
-      const several = exs.length > 1;
-      return exs.flatMap((ex) => {
-        const chunks = chunkParts(ex.parts);
-        const name = several && ex.label ? ex.label : job.task;
-        return chunks.map((only) => ({
-          task: chunks.length > 1 ? `${name} · ${only.map((p) => p.label.replace(/\)$/, "")).join(", ")}` : name,
-          exercise: [ex.condition, ...only.map((p) => `${p.label} ${p.text}`)].filter(Boolean).join("\n\n"),
-          prompt: physPartPrompt(s, job.content, job.note, ex, only) + job.extra,
-          whole: !ex.parts.length,
-        }));
-      });
-    }));
-    rows = pieces.flatMap((list, i) => list.map((x) => ({ job: i, slot: { task: x.task, exercise: x.exercise, sol: null } })));
-    const n = rows.length;
-    patch({ phys: rows.map((r) => r.slot), status: n > 1 ? `Claude is solving ${n} pieces side by side… this can take a minute or two.` : "Claude is solving the exercise and drawing the diagram… this can take a minute or two." });
-
-    // 2. Every piece solved at the same time.
-    const prompts = pieces.flat().map((x) => x.prompt);
-    const wholes = pieces.flat().map((x) => x.whole);
-    await Promise.all(rows.map(async (row, i) => {
-      let x: Partial<PhysSlot>;
-      try {
-        // Four smaller answers at once (example and formulas, quantities and solution, the
-        // sketch, the graph), joined. Only the solution is needed; the rest show when they come.
-        const secs = Object.entries(PHYS_SECTIONS);
-        const got = await Promise.allSettled(secs.map(([sec, what]) => ask("physsolve", prompts[i] + physSectionLine(what), o.jobs[row.job].media, sec)));
-        const work = got[secs.findIndex(([k]) => k === "work")];
-        if (work.status === "rejected") throw work.reason;
-        const raw = cleanPhys(joinSections(got.flatMap((g) => (g.status === "fulfilled" ? [g.value as Record<string, unknown>] : []))));
-        const sol = raw && wholes[i] ? wholePhys(raw) : raw;
-        x = sol ? { sol } : { err: "Claude couldn't solve this one. Try a clearer photo, or name the exercise in the box." };
-      } catch (e) {
-        x = { err: fail(e, "this part") };
-      }
-      rows = rows.map((r, k) => (k === i ? { ...r, slot: { ...r.slot, ...x } } : r));
-      show();
-    }));
-    const slots = rows.map((r) => r.slot);
-    const done = slots.filter((x) => x.sol);
-    if (!done.length) return patch({ err: slots.find((x) => x.err)?.err || "No solution this time." });
-    const text = physSlotsToMd(slots, s.lang !== "en");
-    const title = slots.length > 1 ? o.title : o.title + " · " + done[0].sol!.title;
-    patch({ text, title });
-    saveResult({ subject: s.code, act: "solve", task: o.label, title, text, cards: null, phys: done });
-  }
-
-  // Turns the word list into flashcards on the spot (no second Claude call).
-  function vocabToCards() {
-    if (!res?.words.length) return;
-    const cards: Card[] = res.words.map((w) => ({ q: `**${w.word}** *(${w.pos})*\n\n${w.example}`, a: `${w.meaning}\n\n**LT:** ${w.lt}` }));
-    setCi(0);
-    setShowAns(false);
-    patch({ cards, view: "cards" });
-    const topic = res.title.split(" · ").slice(2).join(" · ") || "word list";
-    if (savedRef.current) saveResult({ ...savedRef.current, cards });
-    const ntitle = "Vocab: " + topic;
-    if (!hasNote("ENG", "cards", ntitle))
-      setOffer({ note: { subject: "ENG", kind: "cards", title: ntitle, taskId: null, cards }, text: `Save these ${cards.length} vocab flashcards to Notion?`, state: "ask" });
-  }
-
-  // mat: material from the Add sheet, worked on instead of the Notion homework.
-  async function runAction(act: Act, code = current, n = note.trim(), chosenIds = taskSel, known?: TaskRow[], mat?: { kind: MaterialKind; text: string; photos: Photo[] }) {
-    if (act === "vocab" || act === "reading") return; // the old English tools, now inside English Solve
-    const s = code ? byCode(code) : null;
-    if (busy || !s) return;
-    const pics = mat ? mat.photos : code === current ? photos : [];
-    setOffer(null);
-    setRunNo((n) => n + 1);
-    const explore = subjectMode(s) === "explore";
-    setRes({ subject: s.code, act, title: s.code + " · " + (explore && act === "solve" ? "Lesson" : TITLES[act]), task: "", writing: [], view: null, text: "", cards: [], words: [], err: "", tnote: "", status: "" });
+  // mat: homework from the Add sheet, solved instead of the Notion homework.
+  async function runSolve(n = note.trim(), chosenIds = taskSel, known?: TaskRow[], mat?: { text: string; photos: Photo[] }) {
+    if (busy) return;
+    const s = MATHS;
+    const pics = mat ? mat.photos : photos;
+    setRunNo((x) => x + 1);
+    setRes({ title: "Solve", task: "", text: "", err: "", tnote: "", status: "", maps: [] });
     if (!svc) return patch({ err: "Still connecting. Wait a few seconds and try again." });
     if (!svc.claude) return patch({ err: CLAUDE_COPY.no_key });
     if (!svc.notion) return patch({ err: "NOTION_TOKEN is missing. Add it to .env.local and restart the dev server." });
-    if (explore && !n && !pics.length) return patch({ err: `Type what you want to learn about ${s.name} first, or attach a photo.` });
     setBusy(true);
     scrollTo(resultRef.current, "start");
     try {
-      if (explore) return await runExplore(s, act, n, pics);
       // Which tasks to send: every ticked one (in Notion order), else the latest unfinished.
-      // With a single task, Conspect and Flashcards also get the few tasks before it for context.
-      const list = known ? known.filter((t) => t.subject === s.code) : subjTasks(s.code);
+      const list = known ? known.filter((t) => t.subject === CODE) : tasks || [];
       const ticked = mat ? [] : list.filter((t) => chosenIds.includes(t.id)).slice(-MAX_TICK);
       const fallback = pics.length || mat ? null : defaultTask(list);
       const chosen = ticked.length ? ticked : fallback ? [fallback] : [];
       const task = chosen[0] || null;
       if (!task && !pics.length && !mat) {
-        return patch({ err: `There's no ${s.code} homework in Notion yet. Use "Save homework from photo" below, or attach a photo of the task.` });
+        return patch({ err: `There's no maths homework in Notion yet. Use "Add homework" below, or attach a photo of the task.` });
       }
       let content = "";
       let figures: string[] = [];
       let blocks: { id: string; title: string; md: string }[] = [];
       if (task) {
-        patch({ status: `Reading ${chosen.length > 1 ? chosen.length + " " + s.code + " tasks" : s.code} from Notion…` });
-        const at = list.indexOf(task);
-        const ids = act === "solve" || chosen.length > 1 ? chosen.map((t) => t.id) : list.slice(Math.max(0, at - 4), at + 1).map((t) => t.id);
+        patch({ status: `Reading ${chosen.length > 1 ? chosen.length + " tasks" : "the task"} from Notion…` });
+        const ids = chosen.map((t) => t.id);
         const j = await getJson("/api/pages?ids=" + ids.join(","));
         const pages = j.pages as { id: string; md: string; images: number }[];
         blocks = ids.map((id) => {
@@ -735,64 +336,22 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
         content = blocks.map((b) => b.md).join("\n\n");
         if (!pics.length) figures = chosen.filter((t) => pages.find((p) => p.id === t.id)?.images).map((t) => t.id);
       }
-      const label = chosen.length > 1 ? `${chosen.length} tasks: ${chosen.map((t) => t.title).join(", ")}`.slice(0, 200) : task?.title || n || (mat ? mat.text.split("\n")[0].slice(0, 80) || MATERIAL_LABEL[mat.kind] : "Task from photo");
-      const many = chosen.length > 1 && act === "solve";
-      patch({ task: label, tnote: startTimer(s, act, label, chosen.map((t) => t.id)), status: many ? `Thinking… ${chosen.length} tasks can take a few minutes.` : "Thinking… this can take up to a minute." });
-      const title = s.code + " · " + TITLES[act] + (many ? ` · ${chosen.length} tasks` : "");
-      const extra = mat ? materialLine(mat.kind, mat.text, pics.length) : photoLine(pics.length ? (task ? "extra" : "attached") : figures.length ? "figures" : null);
+      const label = chosen.length > 1 ? `${chosen.length} tasks: ${chosen.map((t) => t.title).join(", ")}`.slice(0, 200) : task?.title || n || (mat ? mat.text.split("\n")[0].slice(0, 80) || "Homework from photo" : "Task from photo");
+      const many = chosen.length > 1;
+      patch({ task: label, tnote: startTimer(label, chosen.map((t) => t.id)), status: many ? `Thinking… ${chosen.length} tasks can take a few minutes.` : "Thinking… this can take up to a minute." });
+      const title = "Solve" + (many ? ` · ${chosen.length} tasks` : "");
+      const extra = mat ? materialLine(mat.text, pics.length) : photoLine(pics.length ? (task ? "extra" : "attached") : figures.length ? "figures" : null);
       const media = { images: pics.map((p) => ({ data: p.data, mediaType: p.mediaType })), pagePhotos: figures };
-      if (act === "solve" && usesPhys(s)) {
-        // A physics solution per exercise, each sent only its own page and figures. Text from
-        // Notion is split into its parts here; photos and material are read by Claude first.
-        const job = (task: string, text: string, ctx: string, one: boolean, extra: string, m: typeof media): PhysJob => {
-          const body = splitExercise(text.replace(/^##[^\n]*\n/, ""));
-          const plain = !m.images.length && !mat;
-          return {
-            task, exercise: text, content: ctx, note: n, extra, media: m,
-            local: plain && text.trim() ? { label: "", condition: body.condition, parts: body.parts } : null,
-            splitPrompt: physSplitPrompt(s, ctx, n, one) + extra,
-            wholePrompt: physSolvePrompt(s, ctx, n, one) + extra,
-          };
-        };
-        const jobs = chosen.length > 1
-          ? chosen.map((t) => {
-              const b = blocks.find((x) => x.id === t.id)!;
-              const own = figures.filter((id) => id === t.id);
-              return job(t.title, b.md, b.md, true, photoLine(pics.length ? "extra" : own.length ? "figures" : null), { ...media, pagePhotos: own });
-            })
-          : [job(label, mat ? mat.text : content, content, !!task && !pics.length, extra, media)];
-        await runPhys(s, { jobs, title, label, taskId: task?.id || null });
-      } else if (act === "solve" && usesMap(s)) {
-        // A map per exercise, each sent only its own page and figures.
-        const prompt = solveMapPrompt;
-        const jobs = chosen.length > 1
-          ? chosen.map((t) => {
-              const b = blocks.find((x) => x.id === t.id)!;
-              const own = figures.filter((id) => id === t.id);
-              const line = photoLine(pics.length ? "extra" : own.length ? "figures" : null);
-              return { task: t.title, exercise: b.md, prompt: prompt(s, b.md, n, true) + line, workPrompt: stepWorkPrompt(s, b.md, n, true) + line, diagramPrompt: mathDiagramPrompt(s, b.md, n, true) + line, media: { ...media, pagePhotos: own } };
-            })
-          : [{ task: label, exercise: mat ? mat.text : content, prompt: prompt(s, content, n, !!task && !pics.length) + extra, workPrompt: stepWorkPrompt(s, content, n, !!task && !pics.length) + extra, diagramPrompt: mathDiagramPrompt(s, content, n, !!task && !pics.length) + extra, media }];
-        await runMap(s, { jobs, title, label, taskId: task?.id || null });
-      } else if (act === "solve") {
-        // The exercise is already in Notion: shown at once, no need to ask Claude for it.
-        const known = task && !pics.length ? PART_HEAD.exercise + "\n" + content.replace(/^## /gm, "### ") : "";
-        await runSolve(s, {
-          known,
-          partPrompt: (k) => solvePartPrompt(s, content, n, chosen.length, k) + extra,
-          wholePrompt: solvePrompt(s, content, n, chosen.length) + extra,
-          media, title, label, taskId: task?.id || null,
-        });
-      } else if (act === "conspect") {
-        const text = await streamAnswer({ prompt: conspectPrompt(s, content, n) + extra, ...media });
-        if (text == null) return;
-        saveResult({ subject: s.code, act, task: label, title, text, cards: null });
-        const [name] = await nameNotes([{ subject: s.code, md: text, title: label }], noteLang(s));
-        if (!hasNote(s.code, "conspect", name || label))
-          setOffer({ note: { subject: s.code, kind: "conspect", title: name || label, taskId: task?.id || null, md: text }, text: `Save this conspect${name ? ` on "${name}"` : ""} to Notion?`, state: "ask" });
-      } else {
-        await makeCards(s, cardsPrompt(s, content, n) + extra, media, title, label, task?.id || null);
-      }
+      // A map per exercise, each sent only its own page and figures.
+      const jobs = many
+        ? chosen.map((t) => {
+            const b = blocks.find((x) => x.id === t.id)!;
+            const own = figures.filter((id) => id === t.id);
+            const line = photoLine(pics.length ? "extra" : own.length ? "figures" : null);
+            return { task: t.title, exercise: b.md, prompt: solveMapPrompt(s, b.md, n, true) + line, workPrompt: stepWorkPrompt(s, b.md, n, true) + line, diagramPrompt: mathDiagramPrompt(s, b.md, n, true) + line, media: { ...media, pagePhotos: own } };
+          })
+        : [{ task: label, exercise: mat ? mat.text : content, prompt: solveMapPrompt(s, content, n, !!task && !pics.length) + extra, workPrompt: stepWorkPrompt(s, content, n, !!task && !pics.length) + extra, diagramPrompt: mathDiagramPrompt(s, content, n, !!task && !pics.length) + extra, media }];
+      await runMap({ jobs, title, label });
     } catch (e) {
       if (e instanceof UiError) patch({ err: e.message });
       else if ((e as Error).name !== "AbortError") patch({ err: "Something went wrong. Try again." });
@@ -800,42 +359,6 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
       patch({ status: "" });
       setBusy(false);
     }
-  }
-
-  // Explore: no homework in Notion, just what the student asked (and any photos).
-  async function runExplore(s: Subject, act: Act, ask: string, pics: Photo[]) {
-    const label = ask ? ask.replace(/\s+/g, " ").slice(0, 120) : "From a photo";
-    const title = s.code + " · " + (act === "solve" ? "Lesson" : TITLES[act]);
-    const media = { images: pics.map((p) => ({ data: p.data, mediaType: p.mediaType })) };
-    patch({ task: label, tnote: startTimer(s, act, label, []), status: act === "solve" ? "Writing your lesson… this can take up to a minute." : "Thinking… this can take up to a minute." });
-    if (act === "cards") return makeCards(s, exploreCardsPrompt(s, ask), media, title, label, null);
-    // The topic block is the student's own question, shown at once.
-    if (act === "solve") return runSolve(s, { known: ask ? "**Topic**:\n" + ask : "", partPrompt: (k) => learnPartPrompt(s, ask, k), wholePrompt: learnPrompt(s, ask), media, title, label, taskId: null });
-    const text = await streamAnswer({ prompt: exploreConspectPrompt(s, ask), ...media });
-    if (text == null) return;
-    saveResult({ subject: s.code, act, task: label, title, text, cards: null });
-    if (!hasNote(s.code, "conspect", label))
-      setOffer({ note: { subject: s.code, kind: "conspect", title: label, taskId: null, md: text }, text: `Save this conspect to Notion?`, state: "ask" });
-  }
-
-  // Flashcards from Claude's JSON answer, shown at once and offered to the Notebook.
-  async function makeCards(s: Subject, prompt: string, media: object, title: string, label: string, taskId: string | null) {
-    const ctl = new AbortController();
-    ctlRef.current = ctl;
-    const r = await fetch("/api/claude/json", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "cards", prompt, ...media }), signal: ctl.signal });
-    if (r.status === 401) location.replace("/login");
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) return patch({ err: claudeErr(j.code) });
-    const cards: Card[] = (Array.isArray(j.data?.cards) ? j.data.cards : []).filter((c: Card) => c && c.q && c.a);
-    if (!cards.length) return patch({ err: "Claude couldn't make cards from this. Name a topic in the box and try again." });
-    const t = j.data.title ? title + " · " + j.data.title : title;
-    setCi(0);
-    setShowAns(false);
-    patch({ title: t, cards, view: "cards", text: cards.map((c, i) => `${i + 1}. ${c.q}\n   ${c.a}`).join("\n") });
-    saveResult({ subject: s.code, act: "cards", task: label, title: t, text: null, cards });
-    const ntitle = j.data.title || label;
-    if (!hasNote(s.code, "cards", ntitle))
-      setOffer({ note: { subject: s.code, kind: "cards", title: ntitle, taskId, cards }, text: `Save these ${cards.length} flashcards to Notion?`, state: "ask" });
   }
 
   // ---------- photos ----------
@@ -851,70 +374,41 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
   }
 
   // Step 1 for homework: Claude reads the exercises off photos (or pasted text) and offers them as options.
-  // From the side sheet the subject is the one picked there, or "auto": Claude decides.
-  async function scanHomework(input: { files?: FileList | null; photos?: Photo[]; text?: string; subject?: SubjectCode | null }, from: Scan["from"]) {
-    const code = from === "panel" ? current : input.subject ?? null;
-    const s = code ? byCode(code) || null : null;
+  async function scanHomework(input: { files?: FileList | null; photos?: Photo[]; text?: string }) {
     const pasted = (input.text || "").trim();
-    if ((from === "panel" && !s) || (!input.files?.length && !input.photos?.length && !pasted)) return;
-    const where = s ? s.code : null;
+    if (!input.files?.length && !input.photos?.length && !pasted) return;
     setAdding(false);
     setFound(null);
-    setScan({ from, subject: where, busy: true, text: "Getting it ready…", bad: false });
+    setScan({ busy: true, text: "Getting it ready…", bad: false });
     try {
       if (!svc?.claude || !svc.notion) throw new UiError("Opti needs both keys in .env.local to read homework.");
       const imgs: Photo[] = (input.photos || []).slice(0, 6);
       for (const f of Array.from(input.files || []).slice(0, 6 - imgs.length)) imgs.push(await readPhoto(f));
       const what = (imgs.length ? (imgs.length === 1 ? "the photo" : imgs.length + " photos") : "") + (imgs.length && pasted ? " and your text" : pasted ? "your text" : "");
-      setScan({ from, subject: where, busy: true, text: s ? `Claude is reading ${what} to find the exercises…` : `Claude is reading ${what}, working out the subject and finding the exercises…`, bad: false });
+      setScan({ busy: true, text: `Claude is reading ${what} to find the exercises…`, bad: false });
       const j = await getJson("/api/tasks/photo", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "scan", subject: s ? s.code : "auto", images: imgs.map((p) => ({ data: p.data, mediaType: p.mediaType })), text: pasted }),
+        body: JSON.stringify({ mode: "scan", subject: CODE, images: imgs.map((p) => ({ data: p.data, mediaType: p.mediaType })), text: pasted }),
       });
       setScan(null);
       setPickErr("");
-      setFound({ from, subject: (j.subject as SubjectCode | null) || null, exercises: j.exercises as FoundExercise[], images: imgs });
+      setFound({ subject: CODE, exercises: j.exercises as FoundExercise[], images: imgs });
     } catch (e) {
-      setScan({ from, subject: where, busy: false, text: e instanceof UiError ? e.message : photoError(e), bad: true });
+      setScan({ busy: false, text: e instanceof UiError ? e.message : photoError(e), bad: true });
     } finally {
       if (scanRef.current) scanRef.current.value = "";
     }
   }
 
-  // The Add sheet: Solve on homework finds the exercises to tick first; everything else
-  // works straight on the material, in the subject picked there or the one Claude names.
-  async function addMaterial(input: AddInput) {
-    if (input.act === "solve" && input.kind === "homework") return scanHomework(input, "side");
-    setAdding(false);
-    let code = input.subject;
-    if (!code) {
-      setScan({ from: "side", subject: null, busy: true, text: "Claude is working out the subject…", bad: false });
-      try {
-        const j = await getJson("/api/tasks/photo", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: "subject", images: input.photos.map((p) => ({ data: p.data, mediaType: p.mediaType })), text: input.text }),
-        });
-        code = (j.subject as SubjectCode | null) || null;
-      } catch (e) {
-        return setScan({ from: "side", subject: null, busy: false, text: e instanceof UiError ? e.message : "Something went wrong. Try again.", bad: true });
-      }
-      if (!code || !byCode(code)) return setScan({ from: "side", subject: null, busy: false, text: "Opti couldn't tell the subject. Open Add again and pick one.", bad: true });
-      setScan(null);
-    }
-    setTab("subjects");
-    setCurrent(code);
-    setPhotos(input.photos);
-    setPhotoErr("");
-    setNote(input.note);
-    setTaskSel([]);
-    runAction(input.act as Act, code, input.note, [], undefined, { kind: input.kind, text: input.text, photos: input.photos });
+  // The Add sheet finds the exercises first, so they can be ticked and saved to Notion.
+  function addMaterial(input: AddInput) {
+    return scanHomework(input);
   }
 
   // Step 2: the exercises go to Notion, the ticked ones as homework and the rest as extra
   // practice; "solve" starts Solve on the homework.
-  async function savePicked(code: SubjectCode, out: FoundExercise[], homework: FoundExercise[], solve: boolean) {
+  async function savePicked(_code: string, out: FoundExercise[], homework: FoundExercise[], solve: boolean) {
     if (!found || pickSaving) return;
     setPickSaving(true);
     setPickErr("");
@@ -925,7 +419,7 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
         const j = await getJson("/api/tasks/photo", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: "save", subject: code, exercises: out, images: found.images.map((p) => ({ data: p.data, mediaType: p.mediaType })) }),
+          body: JSON.stringify({ mode: "save", subject: CODE, exercises: out, images: found.images.map((p) => ({ data: p.data, mediaType: p.mediaType })) }),
         });
         created = j.created as TaskRow[];
         promoted = (j.promoted as TaskRow[] | undefined) || [];
@@ -933,22 +427,19 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
       const all = (tasks || []).map((t) => promoted.find((x) => x.id === t.id) || t).concat(created);
       if (created.length || promoted.length) setTasks(all);
       // The tasks to open: every homework one, new or already in Notion.
-      const same = (t: TaskRow, e: FoundExercise) => t.subject === code && t.exercise.trim().toLowerCase() === e.exercise.trim().toLowerCase() && (e.page == null || (t.page ?? null) === e.page);
+      const same = (t: TaskRow, e: FoundExercise) => t.exercise.trim().toLowerCase() === e.exercise.trim().toLowerCase() && (e.page == null || (t.page ?? null) === e.page);
       const ids = [...new Set(homework.map((e) => all.find((t) => same(t, e))?.id).filter((x): x is string => !!x))];
       setFound(null);
-      setTab("subjects");
-      if (code !== current) { setPhotos([]); setPhotoErr(""); }
-      setCurrent(code);
       setNote("");
       setTaskSel(ids.slice(0, MAX_TICK));
       const hw = created.filter((t) => t.assigned).concat(promoted);
       const extra = created.filter((t) => !t.assigned);
       const text = [
-        hw.length ? `Saved ${hw.length} homework ${hw.length === 1 ? "exercise" : "exercises"} to ${code}: ${hw.map((t) => t.exercise).join(", ")}.` : "",
+        hw.length ? `Saved ${hw.length} homework ${hw.length === 1 ? "exercise" : "exercises"}: ${hw.map((t) => t.exercise).join(", ")}.` : "",
         extra.length ? `${extra.length} more went to Extra practice.` : "",
-      ].filter(Boolean).join(" ") || `Those are already in ${code} in Notion.`;
-      setScan({ from: found.from, subject: code, busy: false, text, bad: false });
-      if (solve && ids.length) runAction("solve", code, "", ids.slice(0, MAX_TICK), all);
+      ].filter(Boolean).join(" ") || "Those are already in Notion.";
+      setScan({ busy: false, text, bad: false });
+      if (solve && ids.length) runSolve("", ids.slice(0, MAX_TICK), all);
       else scrollTo(panelRef.current, "start");
     } catch (e) {
       setPickErr(e instanceof UiError ? e.message : "Saving failed. Try again.");
@@ -968,31 +459,6 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
     });
   }
 
-  // Moves every task of a subject to Notion's trash.
-  async function clearSubject(code: SubjectCode) {
-    if (clearing) return;
-    setClearing(true);
-    setClearMsg(null);
-    try {
-      const j = await getJson("/api/tasks?subject=" + code, { method: "DELETE" });
-      const gone = new Set(j.removed as string[]);
-      setTasks((list) => list && list.filter((t) => !gone.has(t.id)));
-      setTaskSel((s) => s.filter((id) => !gone.has(id)));
-      // A running timer no longer points at tasks that are gone.
-      const a = activeRef.current;
-      if (a && (a.taskIds?.some((id) => gone.has(id)) || (a.taskId && gone.has(a.taskId)))) {
-        const left = (a.taskIds || []).filter((id) => !gone.has(id));
-        setActive({ ...a, taskIds: left, taskId: left[0] || null });
-      }
-      const n = gone.size;
-      setClearMsg({ subject: code, bad: !!j.error, text: j.error || `Moved ${n} ${n === 1 ? "task" : "tasks"} to Notion's trash. You can restore them from there for 30 days.` });
-    } catch (e) {
-      setClearMsg({ subject: code, bad: true, text: (e as Error).message || "Deleting failed. Try again." });
-    } finally {
-      setClearing(false);
-    }
-  }
-
   // ---------- timer ----------
   function finishTimer(status: Session["status"]) {
     const a = activeRef.current;
@@ -1000,9 +466,13 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
     const end = a.pausedAt || Date.now();
     setActive(null);
     const ids = a.taskIds?.length ? a.taskIds : a.taskId ? [a.taskId] : [];
-    setSessions((cur) => cur.concat({ id: newId(), subject: a.subject, act: a.act, task: a.task || "", start: a.start, end, ms: elapsed(a), status, day: dayKey(a.start), ...(ids.length ? { taskIds: ids } : {}), ...(a.testId ? { testId: a.testId } : {}) }));
-    // Solve tasks carry their result into Notion's Status column.
-    if (ids.length && a.act === "solve") {
+    setSessions((cur) => {
+      const next = cur.concat({ id: newId(), subject: a.subject, act: a.act, task: a.task || "", start: a.start, end, ms: elapsed(a), status, day: dayKey(a.start), ...(ids.length ? { taskIds: ids } : {}) });
+      lsSet(KEYS.sessions, next);
+      return next;
+    });
+    // Solved tasks carry their result into Notion's Status column.
+    if (ids.length) {
       const st: TaskStatus = status === "done" ? "Done" : "Not finished";
       setTasks((list) => list && list.map((t) => (ids.includes(t.id) ? { ...t, status: st } : t)));
       for (const id of ids)
@@ -1013,115 +483,35 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
   }
 
   function showTask() {
-    setTab("subjects");
-    const a = activeRef.current;
-    const as = a ? findSubject(subjects, a.subject) : null;
-    if (as && subjectMode(as) !== mode) setModeState(subjectMode(as));
-    const r = savedRef.current && a && savedRef.current.subject === a.subject ? savedRef.current : null;
-    if (res && a && res.subject === a.subject && (res.text || res.cards.length)) {
-      if (res.act === "solve") setWsOpen(true);
-      return scrollTo(resultRef.current, "start");
-    }
-    if (restoreResult(r, true)) { if (r!.act === "solve") setWsOpen(true); }
-    else if (a) { setCurrent(a.subject); scrollTo(panelRef.current, "start"); }
-  }
-
-  // ---------- saved notes (theory, conspects, flashcards in Notion) ----------
-  const hasNote = (code: SubjectCode, kind: NoteRow["kind"], title: string) => !!notes?.some((x) => x.subject === code && x.kind === kind && x.title === title);
-
-  async function acceptOffer() {
-    if (!offer || offer.state === "saving" || offer.state === "saved") return;
-    const o = offer.note;
-    setOffer({ ...offer, state: "saving", text: "Saving to Notion…" });
-    try {
-      const j = await getJson("/api/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...o, title: o.title.slice(0, 120) }) });
-      setNotes((cur) => [j.note as NoteRow, ...(cur || [])]);
-      setOffer({ ...offer, state: "saved", text: "Saved to Notion." });
-    } catch (e) {
-      setOffer({ ...offer, state: "failed", text: (e as Error).message || "Saving failed. Try again." });
-    }
-  }
-
-  // ---------- dashboard ----------
-  // Opens a subject on the Subjects tab, ready to work on.
-  function openSubject(code: SubjectCode, ask = "") {
-    setTab("subjects");
-    if (code !== current) { setTaskSel([]); setPhotos([]); setPhotoErr(""); }
-    setCurrent(code);
-    setNote(ask);
+    if (res && (res.text || res.maps.length)) { setWsOpen(true); return scrollTo(resultRef.current, "start"); }
+    if (openSolve(savedRef.current)) return;
     scrollTo(panelRef.current, "start");
   }
-  function newSubject(name = "") {
-    setNewName(name);
-    setEditing("new");
-  }
-  // Opens a Solve from the toolbar's Tasks list again, in its own mode.
-  function openSolve(r: SavedResult) {
-    if (busy) return;
-    const s = byCode(r.subject);
-    if (s && subjectMode(s) !== mode) setModeState(subjectMode(s));
-    setTab("subjects");
-    if (restoreResult(r, true) && r.act === "solve") setWsOpen(true);
-  }
 
-  // ---------- settings ----------
-  async function wipeNotion() {
-    const j = await getJson("/api/wipe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: "DELETE" }) });
-    const r = j.removed as { tasks: number; notes: number; subjects: number; tests?: number; events?: number };
-    setTaskSel([]);
-    await Promise.all([loadTasks(), loadNotes(), loadSubjects(), loadTests(), loadEvents()]);
-    const words = `Moved ${r.tasks} ${r.tasks === 1 ? "task" : "tasks"}, ${r.notes} ${r.notes === 1 ? "note" : "notes"}, ${r.subjects} own ${r.subjects === 1 ? "subject" : "subjects"}, ${r.tests || 0} ${r.tests === 1 ? "test" : "tests"} and ${r.events || 0} ${r.events === 1 ? "event" : "events"} to Notion's trash. You can restore them there for 30 days.`;
-    return j.error ? `${j.error} ${words}` : words;
-  }
-  function clearDevice() {
-    setSessions([]);
-    setActive(null);
-    savedRef.current = null;
-    lsSet(KEYS.result, null);
-    setHistory([]);
-    lsSet(KEYS.history, null);
-    setRes(null);
-    setWsOpen(false);
-    unpin();
+  // Opens a saved Solve again.
+  function openSolve(r: SavedResult | null) {
+    if (busy || !isMap(r)) return false;
+    setNote("");
+    setRes(fromSaved(r));
+    setRunNo((n) => n + 1);
+    setWsOpen(true);
+    return true;
   }
 
   // ---------- render ----------
-  const TABS = tabsFor(mode);
-  const explore = mode === "explore";
-  const info = modeInfo(mode);
-  const cur = current && inMode(current) ? byCode(current) || null : null;
-  const tileStatus = (s: Subject) => {
-    if (subjectMode(s) === "explore") {
-      const mine = sessions.filter((x) => x.subject === s.code);
-      const last = mine.reduce((t, x) => Math.max(t, x.start), 0);
-      return { text: last ? `${mine.length} ${mine.length === 1 ? "session" : "sessions"} · last ${new Date(last).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "Not started yet", empty: !last };
-    }
-    if (svc && !svc.notion) return { text: "Notion not available", empty: true };
-    if (!tasks) return { text: "Loading…", empty: false };
-    const list = subjTasks(s.code).filter((t) => t.assigned); // extra practice never counts
-    if (!list.length) return { text: "No homework yet", empty: true };
-    const open = list.filter((t) => t.status !== "Done").length;
-    return { text: `${list.length} ${list.length === 1 ? "task" : "tasks"} · ${open ? open + " to do" : "all done"}`, empty: false };
-  };
   const notionLoading = !!svc?.notion && !tasks;
-  const card = res?.cards[ci];
-  const curTasks = cur ? subjTasks(cur.code) : [];
+  const curTasks = tasks || [];
   const auto = defaultTask(curTasks);
   const nTick = taskSel.filter((id) => curTasks.some((t) => t.id === id)).length;
   const curHw = curTasks.filter((t) => t.assigned);
   const curExtra = curTasks.filter((t) => !t.assigned);
-  // Solve is the one big button; the other features sit right under it.
-  const curMore = cur ? FEATURES.filter((f) => f.key !== "solve" && cur.features.includes(f.key)) : [];
-  const featureBtn = (key: Feature, hero?: boolean) => {
-    const fi = featureInfo(key, mode);
-    return <button key={key} className={"act" + (hero ? " hero" : "")} type="button" disabled={busy || (explore && !note.trim() && !photos.length)} onClick={() => runAction(key)}>{hero && <span className="tag">Main feature</span>}<b>{fi.name}{hero && <span className="go" aria-hidden="true">→</span>}</b><small>{fi.desc}</small></button>;
-  };
+  const status = svc && !svc.notion ? "Notion not available" : !tasks ? "Loading…" : !curHw.length ? "No homework yet" : `${curHw.length} ${curHw.length === 1 ? "task" : "tasks"} · ${curHw.filter((t) => t.status !== "Done").length || "all"} ${curHw.some((t) => t.status !== "Done") ? "to do" : "done"}`;
   const openIds = curHw.filter((t) => t.status !== "Done").map((t) => t.id).slice(-MAX_TICK);
   const tickNote = nTick
     ? `${nTick} ticked. Solve works through ${nTick === 1 ? "it" : "all of them"} in one answer.`
     : photos.length ? "None ticked: Opti uses the task in the attached photo." : auto ? `None ticked: Opti uses the latest unfinished, ${auto.title}.` : "";
   const toggleTask = (id: string) => setTaskSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : s.length >= MAX_TICK ? s : s.concat(id)));
-  // One task in the Subjects tab's list: tick it to work on it, or move it between homework and extra practice.
+  // One task in the list: tick it to solve it, or move it between homework and extra practice.
   const taskRow = (t: TaskRow) => {
     const on = taskSel.includes(t.id);
     return (
@@ -1137,19 +527,7 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
     );
   };
 
-  // Arrow keys move between the rail's tabs (up and down on the rail, left and right on a phone's bar).
-  function onTabsKey(e: React.KeyboardEvent) {
-    const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
-    if (!step) return;
-    e.preventDefault();
-    const i = TABS.findIndex(([k]) => k === tab);
-    const j = (i + step + TABS.length) % TABS.length;
-    goTab(TABS[j][0]);
-    tabsRef.current?.querySelectorAll<HTMLButtonElement>(".railtab")[j]?.focus();
-  }
-
-  // The pinned panel's title: the subject and the task being solved.
-  const pinTitle = (r: Result) => r.subject + " · " + (r.task || "Exercise");
+  const pinTitle = (r: Result) => "Maths · " + (r.task || "Exercise");
 
   async function copy() {
     try { await navigator.clipboard.writeText(res?.text || ""); setCopyLbl("Copied"); }
@@ -1158,66 +536,23 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
   }
 
   // A sheet covers the page: the toolbar steps aside.
-  const barHidden = wsOpen || !!engOpen || !!adding || !!editing || toDeck || !!found;
+  const barHidden = wsOpen || adding || !!found;
 
   return (
     <div className="wrap">
-      {owner && <DevLog notionOk={!svc || svc.notion} />}
-      <nav className="siderail" aria-label="Opti">
-        <div className="railtabs" role="tablist" aria-label="Dashboard" aria-orientation="vertical" ref={tabsRef} onKeyDown={onTabsKey}>
-          {TABS.map(([k, id, label]) => (
-            <button key={k} className="railtab" role="tab" id={id} aria-selected={tab === k} tabIndex={tab === k ? 0 : -1} type="button" onClick={() => goTab(k)}>
-              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{TAB_ICON[k]}</svg>
-              <span>{label}</span>
-            </button>
-          ))}
-        </div>
-        {explore && (
-          <button className="sidecam" type="button" disabled={!!svc && !svc.notion} onClick={() => newSubject()} title="New topic" aria-label="New topic: something you want to learn">
-            <span className="ring">
-              <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
-            </span>
-            <span className="lab">Topic</span>
-          </button>
-        )}
-      </nav>
-      {scan && scan.from === "side" && (
-        <div className={"sidetoast msg " + (scan.bad ? "bad" : scan.busy ? "" : "ok")} role="status">
-          {scan.busy && <span className="spin" aria-hidden="true" />}
-          <span>{scan.text}</span>
-          {!scan.busy && <button type="button" className="x" aria-label="Close" onClick={() => setScan(null)}>×</button>}
-        </div>
-      )}
-
       <header className="top">
         <Logo />
-        <div className="modesw" role="radiogroup" aria-label="Mode">
-          {MODES.map((m) => (
-            <button key={m.key} type="button" role="radio" aria-checked={mode === m.key} onClick={() => setMode(m.key)}>
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                {m.key === "school"
-                  ? <><path d="M2.5 9 12 4.5 21.5 9 12 13.5z" /><path d="M6.5 11v4.5c1.5 1.5 3.4 2.2 5.5 2.2s4-.7 5.5-2.2V11M21.5 9v5" /></>
-                  : <><circle cx="12" cy="12" r="8.5" /><path d="m15.5 8.5-2 5-5 2 2-5z" /></>}
-              </svg>
-              <span><b>{m.name}</b><small>{m.desc}</small></span>
-            </button>
-          ))}
-        </div>
-        <button type="button" className="hdrset" aria-label="Settings" aria-pressed={tab === "settings"} onClick={() => setTab("settings")}>
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{GEAR}</svg>
-        </button>
         <div className="chips">
           <span className="chip"><span className={"dot" + (svc ? (svc.claude ? " ok" : " bad") : "")} />{!svc ? "Connecting to Claude…" : svc.claude ? "Claude ready" : "Claude key missing"}</span>
           <span className="chip"><span className={"dot" + (!svc || notionLoading ? "" : svc.notion && !tasksErr ? " ok" : " bad")} />{!svc ? "Connecting to Notion…" : !svc.notion ? "Notion token missing" : notionLoading ? "Reading OPTI…" : tasksErr ? "Notion problem" : "Notion · OPTI"}</span>
         </div>
       </header>
 
-
       {active && (
         <div className="timer" role="region" aria-label="Running timer">
           <div className="who">
-            <span className="swatch" style={{ background: subjectColor(subjects, active.subject) }} />
-            <span><b>{active.subject} · {ACT_NAME[active.act] || "Study"}</b><br /><span>{active.task || "Latest task"}</span></span>
+            <span className="swatch" style={{ background: MATHS.color }} />
+            <span><b>Solve</b><br /><span>{active.task || "Latest task"}</span></span>
           </div>
           <div className={"clock" + (active.pausedAt ? " paused" : "")} aria-live="off">{clock(elapsed(active))}</div>
           <div className="actions">
@@ -1230,288 +565,108 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
         </div>
       )}
 
-      {offer && (
-        <div className="offer" role="status">
-          <span>{offer.text}</span>
-          <div className="actions">
-            {(offer.state === "ask" || offer.state === "failed") && <button className="btn sm" type="button" onClick={acceptOffer}>{offer.state === "failed" ? "Try again" : "Save to Notion"}</button>}
-            {offer.state !== "saving" && <button className="btn ghost sm" type="button" onClick={() => setOffer(null)}>{offer.state === "saved" ? "Close" : "No thanks"}</button>}
-          </div>
-        </div>
-      )}
-
       {svc && (!svc.claude || !svc.notion) && <div className="msg warn" role="status">{SETUP_MSG}</div>}
       {tasksErr && <div className="msg bad" role="alert">{tasksErr}</div>}
 
-      {tab === "subjects" && (
-        <section id="paneSubjects" role="tabpanel" aria-labelledby="tabSubjects" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          <div>
-            <h1>{explore ? info.things : "Maths"}</h1>
-            <p className="note">{explore ? "Topics you're learning on your own. Pick one and ask Opti to teach you anything about it." : "Your maths homework: solve it, or make a conspect or flashcards."}</p>
+      <main style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+        <div>
+          <h1>Solve</h1>
+          <p className="note">Your maths homework, solved step by step. Tick a task or attach a photo, then press Solve.</p>
+        </div>
+
+        <div className="card" ref={panelRef}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div className="outhead">
+              <span className="lbl" id="taskLbl">Tasks <span style={{ color: "var(--muted)", fontWeight: 400 }}>· {status}</span></span>
+              <div className="actions">
+                {openIds.length > 1 && <button className="linkbtn" type="button" onClick={() => setTaskSel(openIds)}>Tick unfinished</button>}
+                {nTick > 0 && <button className="linkbtn" type="button" onClick={() => setTaskSel([])}>Clear</button>}
+              </div>
+            </div>
+            {curHw.length ? (
+              <ul className="tasklist" aria-labelledby="taskLbl">
+                {curHw.slice().reverse().map((t) => taskRow(t))}
+              </ul>
+            ) : (
+              <p className="note">{curExtra.length ? "No homework set. Everything here is extra practice." : "No homework saved yet."}</p>
+            )}
+            {curExtra.length > 0 && (
+              <details className="extra">
+                <summary>Extra practice <span className="note" style={{ display: "inline" }}>({curExtra.length}, doesn&apos;t count toward your homework)</span></summary>
+                <ul className="tasklist">
+                  {curExtra.slice().reverse().map((t) => taskRow(t))}
+                </ul>
+              </details>
+            )}
+            {tickNote && <p className="note">{tickNote}</p>}
           </div>
 
-          {/* School has only Maths, so it opens straight on it with no subject tiles. */}
-          {explore && <div className="subjects" aria-label={info.things}>
-            {modeSubjects.map((s) => {
-              const st = tileStatus(s);
-              return (
-                <button className="subj" type="button" key={s.code} aria-pressed={current === s.code} onClick={() => pick(s.code)} style={{ "--subj": s.color } as React.CSSProperties}>
-                  <span className="code">{s.code}</span>
-                  <span className="name">{s.name}</span>
-                  <span className={"st" + (st.empty ? " empty" : "")}>{st.text}</span>
-                </button>
-              );
-            })}
-            {explore && (
-              <button className="subj addsubj" type="button" disabled={!!svc && !svc.notion} onClick={() => newSubject()}>
-                <span className="plus" aria-hidden="true">+</span>
-                <span className="name">New {info.thing}</span>
-                <span className="st">{svc && !svc.notion ? "Needs Notion" : "Anything you want to learn"}</span>
-              </button>
+          <button className="act hero" type="button" disabled={busy} onClick={() => runSolve()}>
+            <b>Solve<span className="go" aria-hidden="true">→</span></b>
+            <small>Key rules, a simple example, then the full solution as a map</small>
+          </button>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <label className="lbl" htmlFor="note">Anything to add? <span style={{ color: "var(--muted)", fontWeight: 400 }}>(optional, e.g. &quot;only part b&quot; or &quot;explain simpler&quot;)</span></label>
+            <input className="field" id="note" type="text" autoComplete="off" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); runSolve(); } }} />
+          </div>
+
+          <div className="photos">
+            <input ref={attachRef} type="file" accept="image/*" multiple hidden onChange={(e) => attachPhotos(e.target.files)} />
+            <input ref={scanRef} type="file" accept="image/*" multiple hidden onChange={(e) => scanHomework({ files: e.target.files })} />
+            <div className="photobtns">
+              <button className="btn ghost sm" type="button" disabled={busy || !!scan?.busy || photos.length >= 6} onClick={() => attachRef.current?.click()}>Attach photo</button>
+              <button className="btn ghost sm" type="button" disabled={!!scan?.busy} onClick={() => scanRef.current?.click()}>{scan?.busy ? "Saving…" : "Save homework from photo"}</button>
+            </div>
+            <p className="note">Attach a photo to Solve straight from it. Save homework from photo reads the exercises and adds them to Notion.</p>
+            {photos.length > 0 && (
+              <ul className="thumbs" aria-label="Attached photos">
+                {photos.map((p, i) => (
+                  <li key={i}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={p.preview} alt={`Attached photo ${i + 1}`} />
+                    <button type="button" aria-label={`Remove photo ${i + 1}`} onClick={() => setPhotos((list) => list.filter((_, k) => k !== i))}>×</button>
+                  </li>
+                ))}
+              </ul>
             )}
-          </div>}
-
-          {cur && (
-            <div className="card" ref={panelRef}>
-              <div className="outhead">
-                <div>
-                  <h1>{cur.code} · {cur.name}</h1>
-                  <p className="note">{tileStatus(cur).text}</p>
-                </div>
-                {cur.id && <button className="btn ghost sm" type="button" onClick={() => setEditing(cur)}>Edit {info.thing}</button>}
+            {photoErr && <div className="msg bad" role="alert">{photoErr}</div>}
+            {scan && (
+              <div className={"msg " + (scan.bad ? "bad" : scan.busy ? "" : "ok")} role="status">
+                {scan.busy && <span className="spin" aria-hidden="true" />} {scan.text}
+                {!scan.busy && <button type="button" className="linkbtn" style={{ marginLeft: 8 }} onClick={() => setScan(null)}>Close</button>}
               </div>
+            )}
+          </div>
+        </div>
 
-              {!explore && (() => {
-                const t = (tests || []).filter((x) => x.subject === cur.code && isUpcoming(x))[0];
-                return t && (
-                  <div className="resume">
-                    <span className="swatch" style={{ background: cur.color }} />
-                    <span className="txt"><small>Test coming up · {whenText(daysUntilOf(t))}</small><b>{t.name}</b></span>
-                  </div>
-                );
-              })()}
-
-              {explore ? (
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  <label className="lbl" htmlFor="note">What do you want to learn about {cur.name}?</label>
-                  <textarea
-                    className="field area"
-                    id="note"
-                    rows={3}
-                    style={{ minHeight: 96 }}
-                    placeholder="Ask anything: a concept, a skill, a question you've been wondering about. Add how deep you want to go."
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && cur.features.includes("solve")) { e.preventDefault(); runAction("solve"); } }}
-                  />
-                  {(() => {
-                    const past = [...new Set(sessions.filter((x) => x.subject === cur.code && x.task).sort((a, b) => b.start - a.start).map((x) => x.task))].slice(0, 6);
-                    return past.length > 0 && (
-                      <div className="ideas"><span className="note">Learned before:</span>{past.map((t) => <button key={t} type="button" className="fchip" onClick={() => setNote(t)}>{t.length > 48 ? t.slice(0, 48) + "…" : t}</button>)}</div>
-                    );
-                  })()}
-                </div>
-              ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <div className="outhead">
-                  <span className="lbl" id="taskLbl">Tasks <span style={{ color: "var(--muted)", fontWeight: 400 }}>(tick one or more, up to {MAX_TICK})</span></span>
-                  <div className="actions">
-                    {openIds.length > 1 && <button className="linkbtn" type="button" onClick={() => setTaskSel(openIds)}>Tick unfinished</button>}
-                    {nTick > 0 && <button className="linkbtn" type="button" onClick={() => setTaskSel([])}>Clear</button>}
-                  </div>
-                </div>
-                {curHw.length ? (
-                  <ul className="tasklist" aria-labelledby="taskLbl">
-                    {curHw.slice().reverse().map((t) => taskRow(t))}
-                  </ul>
-                ) : (
-                  <p className="note">{curExtra.length ? "No homework set. Everything here is extra practice." : "No homework saved yet."}</p>
-                )}
-                {curExtra.length > 0 && (
-                  <details className="extra">
-                    <summary>Extra practice <span className="note" style={{ display: "inline" }}>({curExtra.length}, doesn&apos;t count toward your homework)</span></summary>
-                    <ul className="tasklist">
-                      {curExtra.slice().reverse().map((t) => taskRow(t))}
-                    </ul>
-                  </details>
-                )}
-                {tickNote && <p className="note">{tickNote}</p>}
-                {curTasks.length > 0 && (
-                  <button className="linkbtn danger" type="button" style={{ alignSelf: "flex-start" }} disabled={clearing || busy} onClick={() => (clearArmed ? clearSubject(cur.code) : armClear())}>
-                    {clearing ? "Deleting…" : clearArmed ? `Tap again to delete all ${curTasks.length} ${cur.code} tasks` : `Delete all ${cur.code} tasks`}
-                  </button>
-                )}
-                {clearMsg && clearMsg.subject === cur.code && <div className={"msg " + (clearMsg.bad ? "bad" : "ok")} role="status">{clearMsg.text}</div>}
-              </div>
-              )}
-
-              {cur.features.includes("solve") && (usesEng(cur) ? (
-                <div className="act hero enhero">
-                  <span className="tag">Main feature</span>
-                  <b>Solve</b>
-                  <small>English in four skills. Pick one:</small>
-                  <div className="enskills">
-                    {ENG_SKILLS.map((k) => (
-                      <button key={k.key} type="button" className="enskill" disabled={busy} onClick={() => { lsSet(ENG_KEYS.skill, k.key); setEngOpen(k.key); }}>
-                        <b>{k.name}<span className="go" aria-hidden="true">→</span></b>
-                        <small>{k.desc}</small>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : featureBtn("solve", true))}
-
-              {curMore.length > 0 && (
-                <div className={"acts" + (curMore.length % 2 ? "" : " two")}>
-                  {curMore.map((f) => featureBtn(f.key))}
-                </div>
-              )}
-
-              {!explore && <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <label className="lbl" htmlFor="note">Anything to add? <span style={{ color: "var(--muted)", fontWeight: 400 }}>(optional, e.g. &quot;only part b&quot; or &quot;explain simpler&quot;)</span></label>
-                <input className="field" id="note" type="text" autoComplete="off" value={note} onChange={(e) => setNote(e.target.value)} />
-              </div>}
-
-              <div className="photos">
-                <input ref={attachRef} type="file" accept="image/*" multiple hidden onChange={(e) => attachPhotos(e.target.files)} />
-                <input ref={scanRef} type="file" accept="image/*" multiple hidden onChange={(e) => scanHomework({ files: e.target.files }, "panel")} />
-                <div className="photobtns">
-                  <button className="btn ghost sm" type="button" disabled={busy || !!scan?.busy || photos.length >= 6} onClick={() => attachRef.current?.click()}>Attach photo</button>
-                  {!explore && <button className="btn ghost sm" type="button" disabled={!!scan?.busy} onClick={() => scanRef.current?.click()}>{scan?.busy ? "Saving…" : "Save homework from photo"}</button>}
-                </div>
-                <p className="note">{explore ? "Attach a photo of something you want explained, like a page, a diagram or your notes." : <>Attach a photo to Solve, make a Conspect or make Flashcards straight from it. Save homework from photo reads the exercises and adds them to {cur.code} in Notion.</>}</p>
-                {photos.length > 0 && (
-                  <ul className="thumbs" aria-label="Attached photos">
-                    {photos.map((p, i) => (
-                      <li key={i}>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={p.preview} alt={`Attached photo ${i + 1}`} />
-                        <button type="button" aria-label={`Remove photo ${i + 1}`} onClick={() => setPhotos((list) => list.filter((_, k) => k !== i))}>×</button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {photoErr && <div className="msg bad" role="alert">{photoErr}</div>}
-                {scan && scan.from === "panel" && (scan.subject === cur.code || scan.subject == null) && (
-                  <div className={"msg " + (scan.bad ? "bad" : scan.busy ? "" : "ok")} role="status">
-                    {scan.busy && <span className="spin" aria-hidden="true" />} {scan.text}
-                  </div>
-                )}
+        {res && (
+          <div className="card" ref={resultRef} aria-live="polite">
+            <div className="outhead">
+              <h1>{res.title}</h1>
+              <div className="actions">
+                {!busy && res.text && <button className="btn ghost sm" type="button" onClick={copy}>{copyLbl}</button>}
+                {busy && <button className="btn ghost sm" type="button" onClick={() => ctlRef.current?.abort()}>Stop</button>}
               </div>
             </div>
-          )}
-
-          {res && inMode(res.subject) && (
-            <div className="card" ref={resultRef} aria-live="polite">
-              <div className="outhead">
-                <h1>{res.title}</h1>
-                <div className="actions">
-                  {!busy && res.view === "vocab" && <button className="btn sm" type="button" onClick={vocabToCards}>Make flashcards</button>}
-                  {!busy && res.view === "cards" && res.cards.length > 0 && <button className="btn sm" type="button" onClick={() => setToDeck(true)}>Add to deck</button>}
-                  {!busy && res.view === "cards" && res.words.length > 0 && <button className="btn ghost sm" type="button" onClick={() => patch({ view: "vocab" })}>Word list</button>}
-                  {!busy && res.text && <button className="btn ghost sm" type="button" onClick={copy}>{copyLbl}</button>}
-                  {busy && <button className="btn ghost sm" type="button" onClick={() => ctlRef.current?.abort()}>Stop</button>}
-                </div>
+            {res.status && <div className="status"><span className="spin" aria-hidden="true" /><span>{res.status}</span></div>}
+            {res.err && <div className="msg bad" role="alert">{res.err}</div>}
+            {res.tnote && <div className="msg warn" role="status">{res.tnote}</div>}
+            {(res.maps.length > 0 || !busy) && !res.err && (
+              <div className="wsopen">
+                <p className="note">{mapNote(res.maps, busy)}</p>
+                <button className="btn" type="button" onClick={() => setWsOpen(true)}>Open map</button>
               </div>
-              {res.status && <div className="status"><span className="spin" aria-hidden="true" /><span>{res.status}</span></div>}
-              {res.err && <div className="msg bad" role="alert">{res.err}</div>}
-              {res.tnote && <div className="msg warn" role="status">{res.tnote}</div>}
-              {res.act === "solve" && res.maps !== undefined ? (
-                <div className="wsopen">
-                  <p className="note">{mapNote(res.maps, busy)}</p>
-                  <button className="btn" type="button" onClick={() => setWsOpen(true)}>Open map</button>
-                </div>
-              ) : res.act === "solve" && res.phys !== undefined ? (
-                <div className="wsopen">
-                  <p className="note">{physNote(res.phys, busy)}</p>
-                  <button className="btn" type="button" onClick={() => setWsOpen(true)}>Open solution</button>
-                </div>
-              ) : res.act === "solve" && (res.view === "answer" || busy) ? (
-                <div className="wsopen">
-                  <p className="note">{busy ? `Writing in the ${explore ? "lesson" : "solution"} window…` : `Your ${explore ? "lesson" : "solution"} is ready, split into ${(splitSolve(res.text) ? PART_KEYS.filter((k) => splitSolve(res.text)![k]).length : 1)} blocks.`}</p>
-                  <button className="btn" type="button" onClick={() => setWsOpen(true)}>Open {explore ? "lesson" : "solution"}</button>
-                </div>
-              ) : res.view === "answer" && <Prose text={res.text} />}
-              {res.view === "vocab" && (
-                <ol className="vlist">
-                  {res.words.map((w, i) => (
-                    <li key={i}>
-                      <div className="vw"><b>{w.word}</b> <span className="pos">{w.pos}</span></div>
-                      <div>{w.meaning}</div>
-                      <div className="vlt">LT: {w.lt}</div>
-                      <div className="vex">{w.example}</div>
-                    </li>
-                  ))}
-                </ol>
-              )}
-              {res.view === "cards" && card && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                  <div className="fc">
-                    <div className={"lab" + (showAns ? " ans" : "")}>{showAns ? "Answer" : "Question"}</div>
-                    <Prose text={showAns ? card.a : card.q} />
-                  </div>
-                  <div className="fcrow">
-                    <button className="btn ghost" type="button" disabled={ci === 0} onClick={() => { setCi(ci - 1); setShowAns(false); }}>Previous</button>
-                    <span className="count">{ci + 1} / {res.cards.length}</span>
-                    <div className="actions">
-                      <button className="btn" type="button" onClick={() => setShowAns(!showAns)}>{showAns ? "Show question" : "Show answer"}</button>
-                      <button className="btn ghost" type="button" disabled={ci === res.cards.length - 1} onClick={() => { setCi(ci + 1); setShowAns(false); }}>Next</button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-      )}
+            )}
+          </div>
+        )}
+      </main>
 
       <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { setShot(Array.from(e.target.files || [])); e.target.value = ""; }} />
-      {adding && <AddHomework subjects={schoolSubjects} shot={shot} onSubmit={addMaterial} onClose={closeAdd} />}
-      {found && <PhotoTasks pick={found} subjects={schoolSubjects} saving={pickSaving} err={pickErr} onSave={savePicked} onClose={() => { if (!pickSaving) setFound(null); }} />}
+      {adding && <AddHomework shot={shot} onSubmit={addMaterial} onClose={closeAdd} />}
+      {found && <PhotoTasks pick={found} subjects={[MATHS]} saving={pickSaving} err={pickErr} onSave={savePicked} onClose={() => { if (!pickSaving) setFound(null); }} />}
 
-      {editing && (
-        <SubjectEditor
-          subject={editing === "new" ? null : editing}
-          subjects={subjects}
-          mode={mode}
-          startName={editing === "new" ? newName : ""}
-          onClose={closeEditor}
-          onSaved={(s) => {
-            const next = custom.some((c) => c.id === s.id) ? custom.map((c) => (c.id === s.id ? s : c)) : custom.concat(s);
-            setCustom(next);
-            lsSet(KEYS.subjects, next);
-            setEditing(null);
-            if (subjectMode(s) !== mode) setModeState(subjectMode(s));
-            openSubject(s.code);
-          }}
-          onDeleted={(s) => {
-            const next = custom.filter((c) => c.id !== s.id);
-            setCustom(next);
-            lsSet(KEYS.subjects, next);
-            setEditing(null);
-            if (current === s.code) setCurrent(null);
-          }}
-        />
-      )}
-      {engOpen && (() => {
-        const eng = subjectByCode("ENG")!;
-        const list = subjTasks(eng.code);
-        const ticked = list.filter((t) => taskSel.includes(t.id));
-        const hw = ticked.length ? (ticked.length === 1 ? `"${ticked[0].title}"` : `your ${ticked.length} ticked tasks`) : defaultTask(list) ? `"${defaultTask(list)!.title}"` : "";
-        return (
-          <EngSolve
-            start={engOpen}
-            photos={current === eng.code ? photos : []}
-            homework={hw}
-            claudeOk={!!svc?.claude}
-            onTimer={(label) => { startTimer(eng, "solve", label, []); }}
-            onStudy={() => setEngOpen(null)}
-            onExercises={(mat, n) => { setEngOpen(null); runAction("solve", eng.code, n, taskSel, undefined, mat ? { kind: "homework", text: mat.text, photos: mat.photos } : undefined); }}
-            onClose={closeEng}
-          />
-        );
-      })()}
-      {wsOpen && res && res.act === "solve" && res.maps !== undefined && inMode(res.subject) && (
+      {wsOpen && res && (
         <SolveMap
           key={runNo}
           title={res.title}
@@ -1526,8 +681,8 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
           copyLbl={copyLbl}
           onStop={() => ctlRef.current?.abort()}
           onClose={closeWs}
-          tutor={tutorFor(res.subject)}
-          timer={active && active.subject === res.subject ? {
+          tutor={TUTOR}
+          timer={active ? {
             time: clock(elapsed(active)),
             running: !active.pausedAt,
             onToggle: toggleTimer,
@@ -1535,96 +690,14 @@ export default function Opti({ email, owner }: { email: string; owner: boolean }
           } : null}
         />
       )}
-      {wsOpen && res && res.act === "solve" && res.phys !== undefined && inMode(res.subject) && (
-        <PhysSolve
-          key={runNo}
-          title={res.title}
-          task={res.task}
-          slots={res.phys}
-          lang={byCode(res.subject)?.lang || "lt"}
-          streaming={busy}
-          status={res.status}
-          err={res.err}
-          tnote={res.tnote}
-          onPin={(md) => movePin(newPin(pinTitle(res), md, pin), true)}
-          onCopy={copy}
-          copyLbl={copyLbl}
-          onStop={() => ctlRef.current?.abort()}
-          onClose={closeWs}
-          tutor={tutorFor(res.subject)}
-          timer={active && active.subject === res.subject ? {
-            time: clock(elapsed(active)),
-            running: !active.pausedAt,
-            onToggle: toggleTimer,
-            onFinish: (done) => { finishTimer(done ? "done" : "notdone"); closeWs(); },
-          } : null}
-        />
-      )}
-      {wsOpen && res && res.act === "solve" && res.maps === undefined && res.phys === undefined && inMode(res.subject) && (() => {
-        const rs = byCode(res.subject);
-        const parts = splitSolve(res.text) || { exercise: res.text, formulas: "", practice: "", solution: "" };
-        // Thorough writes one answer: the part being written is the last one started.
-        const writing = !busy ? [] : res.writing.length ? res.writing : [[...PART_KEYS].reverse().find((k) => parts[k]) || "exercise"];
-        return (
-          <SolveWorkspace
-            key={runNo}
-            title={res.title}
-            task={res.task}
-            parts={parts}
-            writing={writing}
-            streaming={busy}
-            status={res.status}
-            err={res.err}
-            tnote={res.tnote}
-            label={(k) => partLabel(k, rs?.kind || "general", rs ? subjectMode(rs) : mode)}
-            layout={layout}
-            isDefault={sameLayout(layout, DEFAULT_LAYOUT)}
-            onLayout={setLayout}
-            onResetLayout={() => setLayout(DEFAULT_LAYOUT)}
-            onPin={(md) => movePin(newPin(pinTitle(res), md, pin), true)}
-            onCopy={copy}
-            copyLbl={copyLbl}
-            onStop={() => ctlRef.current?.abort()}
-            onClose={closeWs}
-            tutor={tutorFor(res.subject)}
-            timer={active && active.subject === res.subject ? {
-              time: clock(elapsed(active)),
-              running: !active.pausedAt,
-              onToggle: toggleTimer,
-              onFinish: (done) => { finishTimer(done ? "done" : "notdone"); closeWs(); },
-            } : null}
-          />
-        );
-      })()}
-      {toDeck && res && res.cards.length > 0 && <SaveToDeck cards={res.cards} deck={res.subject + "::" + (res.title.split(" · ").slice(2).join(" · ") || res.task || "Cards").replace(/::/g, " ").slice(0, 80)} onClose={() => setToDeck(false)} />}
       {pin && <PinnedExercise pin={pin} onChange={movePin} onClose={unpin} />}
-      {tab === "settings" && (
-        <Settings
-          speed={speed}
-          onSpeed={(v) => { setSpeed(v); saveSpeed(v); }}
-          goalMin={goalMin}
-          onGoal={setGoalMin}
-          tt={tt}
-          onTt={setTt}
-          counts={tasks && notes ? { tasks: tasks.length, notes: notes.length, subjects: custom.length } : null}
-          notionOk={!svc || svc.notion}
-          onWipe={wipeNotion}
-          sessions={sessions.length}
-          onClearDevice={clearDevice}
-          email={email}
-          owner={owner}
-        />
-      )}
       <BottomBar
         hidden={barHidden}
-        page={TABS.find(([k]) => k === tab)?.[2] || ""}
-        subjects={subjects}
-        history={history.filter((r) => byCode(r.subject))}
+        history={history}
         busy={busy}
-        adding={!!scan?.busy && scan.from === "side"}
-        claudeOk={!svc || svc.claude}
-        onAdd={() => openAdd()}
-        onOpen={openSolve}
+        adding={!!scan?.busy}
+        onAdd={openAdd}
+        onOpen={(r) => { openSolve(r); }}
       />
     </div>
   );

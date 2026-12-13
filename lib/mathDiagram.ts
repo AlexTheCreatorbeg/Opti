@@ -4,7 +4,6 @@
 // SolveMap.tsx draws it in the General solution panel.
 // Written next to the map as its own small request.
 
-import type { PhysGraph } from "./physSolve";
 
 export interface FigPoint { id: string; x: number; y: number } // id is also the label: "A", "O"
 export interface MathFigure {
@@ -15,7 +14,15 @@ export interface MathFigure {
   circles: { o: string; r: number; label: string }[]; // centre point id
   angles: { a: string; o: string; b: string; label: string }[]; // angle a-o-b at vertex o; label "$90^\\circ$" draws a right angle
 }
-export interface MathDiagram { kind: "graph" | "figure"; caption: string; graph: PhysGraph; figure: MathFigure }
+// A graph: one line per function, with the important points marked.
+export interface GraphData {
+  title: string;
+  xLabel: string;
+  yLabel: string;
+  lines: { label: string; points: { x: number; y: number }[] }[];
+  marks: { x: number; y: number; label: string }[];
+}
+export interface MathDiagram { kind: "graph" | "figure"; caption: string; graph: GraphData; figure: MathFigure }
 
 const str = { type: "string" } as const;
 const num = { type: "number" } as const;

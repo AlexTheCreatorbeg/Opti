@@ -2,35 +2,24 @@
 
 import { useEffect, useRef, useState } from "react";
 import { photoError, readPhoto } from "@/lib/photos";
-import type { MaterialKind } from "@/lib/prompts";
-import { subjectColor, type Subject, type SubjectCode } from "@/lib/subjects";
 import type { Photo } from "@/lib/types";
 
 const MAX_PHOTOS = 6;
 const MAX_TEXT = 30000;
 
-const KINDS: [MaterialKind, string, string][] = [
-  ["homework", "Homework", "e.g. 24. Simplify the expression…"],
-  ["material", "Material", "Paste the theory from a study book page, your class notes or any text…"],
-];
 
 export interface AddInput {
   photos: Photo[];
   text: string;
-  kind: MaterialKind;
   note: string; // what to focus on, e.g. "only 24"
-  act: "solve" | "conspect" | "cards";
-  subject: SubjectCode | null; // null: Claude works out the subject
 }
 
-// The side button's sheet: drop, paste or choose photos (or paste text) of any
-// homework (Solve, Conspect or Flashcards it) or study material (Conspect it).
-export default function AddHomework({ subjects, shot = [], onSubmit, onClose }: { subjects: Subject[]; shot?: File[]; onSubmit: (input: AddInput) => void; onClose: () => void }) {
+// The toolbar's Add homework sheet: drop, paste or choose photos (or paste text) of
+// maths homework. Opti finds the exercises, saves them to Notion and solves them.
+export default function AddHomework({ shot = [], onSubmit, onClose }: { shot?: File[]; onSubmit: (input: AddInput) => void; onClose: () => void }) {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [text, setText] = useState("");
-  const [kind, setKind] = useState<MaterialKind>("homework");
   const [note, setNote] = useState("");
-  const [subject, setSubject] = useState<SubjectCode | "">("");
   const [err, setErr] = useState("");
   const [drag, setDrag] = useState(false);
   const [reading, setReading] = useState(0);
@@ -89,7 +78,7 @@ export default function AddHomework({ subjects, shot = [], onSubmit, onClose }: 
   }, [onClose]);
 
   const ready = (photos.length > 0 || text.trim().length > 0) && !reading;
-  const go = (act: AddInput["act"]) => onSubmit({ photos, text: text.trim(), kind, note: note.trim(), act, subject: subject || null });
+  const go = () => onSubmit({ photos, text: text.trim(), note: note.trim() });
 
   return (
     <div className="overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -104,17 +93,10 @@ export default function AddHomework({ subjects, shot = [], onSubmit, onClose }: 
         onDrop={(e) => { e.preventDefault(); setDrag(false); take(Array.from(e.dataTransfer.files || []), e.dataTransfer.getData("text/plain")); }}
       >
         <div className="outhead">
-          <h1 id="addTitle">Add material</h1>
+          <h1 id="addTitle">Add homework</h1>
           <button type="button" className="x" aria-label="Close" onClick={onClose}>×</button>
         </div>
-        <p className="note">{kind === "material" ? "Attach study material: a study book page, your class notes or any text. Claude writes a conspect of it." : "Give Opti your homework. Claude solves it, writes a conspect or makes flashcards."}</p>
-
-        <div className="seg" role="group" aria-label="What is it?" style={{ alignSelf: "flex-start" }}>
-          {KINDS.map(([k, label]) => (
-            <button type="button" key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{label}</button>
-          ))}
-        </div>
-
+        <p className="note">Give Opti your maths homework. It finds the exercises, saves them to Notion and solves them.</p>
         <input ref={pickRef} type="file" accept="image/*" multiple hidden onChange={(e) => { take(Array.from(e.target.files || [])); e.target.value = ""; }} />
         <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { take(Array.from(e.target.files || [])); e.target.value = ""; }} />
         <div className={"dropzone" + (drag ? " on" : "")}>
@@ -141,40 +123,21 @@ export default function AddHomework({ subjects, shot = [], onSubmit, onClose }: 
 
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <label className="lbl" htmlFor="addText">Or paste the text <span style={{ color: "var(--muted)", fontWeight: 400 }}>(optional)</span></label>
-          <textarea ref={textRef} className="field area" id="addText" placeholder={KINDS.find((x) => x[0] === kind)![2]} value={text} maxLength={MAX_TEXT} onChange={(e) => setText(e.target.value)} />
+          <textarea ref={textRef} className="field area" id="addText" placeholder="e.g. 24. Simplify the expression…" value={text} maxLength={MAX_TEXT} onChange={(e) => setText(e.target.value)} />
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <label className="lbl" htmlFor="addNote">Anything to focus on? <span style={{ color: "var(--muted)", fontWeight: 400 }}>(optional)</span></label>
-          <input className="field" id="addNote" placeholder={kind === "material" ? "e.g. only the part about photosynthesis" : "e.g. only exercise 24"} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
+          <input className="field" id="addNote" placeholder="e.g. only exercise 24" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
         </div>
 
-        <div className="ptsubj">
-          <label className="lbl" htmlFor="addSubject">Subject</label>
-          <select className="field" id="addSubject" value={subject} onChange={(e) => setSubject(e.target.value as SubjectCode | "")}>
-            <option value="">Work it out for me</option>
-            {subjects.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}
-          </select>
-          {subject && <span className="swatch" style={{ background: subjectColor(subjects, subject) }} />}
-        </div>
-
-        {kind === "homework" && <p className="note">Solve finds the exercises first, so you tick the ones you were set and they go to Notion.</p>}
+        <p className="note">Opti finds the exercises first, so you tick the ones you were set and they go to Notion.</p>
         {err && <div className="msg bad" role="alert">{err}</div>}
 
         <div className="ptbar">
           <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
           {reading > 0 && <span className="note">Opening photos…</span>}
-          {kind === "material" ? (
-            <>
-              <button type="button" className="btn" disabled={!ready} onClick={() => go("conspect")}>Conspect</button>
-            </>
-          ) : (
-            <>
-              <button type="button" className="btn ghost" disabled={!ready} onClick={() => go("conspect")}>Conspect</button>
-              <button type="button" className="btn ghost" disabled={!ready} onClick={() => go("cards")}>Flashcards</button>
-              <button type="button" className="btn" disabled={!ready} onClick={() => go("solve")}>Solve</button>
-            </>
-          )}
+          <button type="button" className="btn" disabled={!ready} onClick={go}>Find exercises</button>
         </div>
       </div>
     </div>

@@ -1,13 +1,9 @@
 import "server-only";
-import { cookies } from "next/headers";
-import { AUTH_COOKIE, ownerEmail, sessionEmail } from "./auth";
 
-export class NotLoggedIn extends Error {}
-
-// The email of whoever made this request. Read again from the signed cookie here,
-// so no route trusts anything the browser says about who it is.
-export async function me(): Promise<{ email: string; owner: boolean }> {
-  const email = sessionEmail((await cookies()).get(AUTH_COOKIE)?.value);
-  if (!email) throw new NotLoggedIn("Log in to Opti again.");
-  return { email, owner: !!ownerEmail() && email === ownerEmail() };
+// Opti has no accounts any more: whoever opens it is the owner. Rows in Notion still
+// carry the Owner column from when there were accounts. With OPTI_OWNER_EMAIL set, Opti
+// shows the owner's rows and the rows from before accounts; without it, every row.
+export async function me(): Promise<{ email: string }> {
+  const email = String(process.env.OPTI_OWNER_EMAIL || "").trim().replace(/^["'<\s]+|["'>\s]+$/g, "").toLowerCase();
+  return { email };
 }

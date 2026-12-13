@@ -8,9 +8,11 @@
 // answer to check against.
 // Claude returns it as JSON (see solveMapPrompt); SolveMap.tsx draws it.
 
-import { PART_HEAD } from "./solveParts";
 import { cleanWork, workToMd, type StepWork } from "./stepWork";
 import { cleanDiagram, type MathDiagram } from "./mathDiagram";
+
+// The headings of a Solve map copied as Markdown.
+const PART_HEAD = { exercise: "**Task**:", formulas: "**1. Key formulas**", solution: "**3. Full solution**" };
 
 // text: what to do, with the formula (and its result when there is one); why: one short
 // explanation, shown in the Short solution. example: this step in the simple example (older maps only).

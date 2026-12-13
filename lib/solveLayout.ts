@@ -1,6 +1,6 @@
 // Where the maths Solve screen puts its three areas: the exercise, the Solve map and the
-// solution panel. Picked in Settings, kept on this device.
-import { KEYS, lsGet, lsSet } from "./storage";
+// solution panel. Picked in the old Settings and still kept on this device; default "left".
+import { KEYS, lsGet } from "./storage";
 
 export type SolveLayout = "left" | "right" | "top" | "three";
 export const SOLVE_LAYOUTS: { key: SolveLayout; name: string; desc: string }[] = [
@@ -13,4 +13,3 @@ export const getSolveLayout = (): SolveLayout => {
   const v = lsGet<string>(KEYS.solveLayout, "left");
   return SOLVE_LAYOUTS.some((l) => l.key === v) ? (v as SolveLayout) : "left";
 };
-export const setSolveLayout = (v: SolveLayout) => lsSet(KEYS.solveLayout, v);

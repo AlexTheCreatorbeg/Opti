@@ -1,189 +1,30 @@
 import { claude, errorCode, hasClaudeKey, MODEL } from "@/lib/claude";
 import { photoContent, type UserContent } from "@/lib/photoContent";
-import { TIMETABLE_PROMPT } from "@/lib/prompts";
-import { PHYS_SECTIONS, PHYS_SPLIT_SCHEMA, physSchema, type PhysSection } from "@/lib/physSolve";
 import { SOLVE_MAP_SCHEMA } from "@/lib/solveMap";
 import { STEP_WORK_SCHEMA } from "@/lib/stepWork";
 import { MATH_DIAGRAM_SCHEMA } from "@/lib/mathDiagram";
-import { ESSAY_REPORT_SCHEMA, ESSAY_TASK_SCHEMA, PART_CHECK_SCHEMA } from "@/lib/engWriting";
-import { VBE_SCHEMAS } from "@/lib/vbeReading";
 import { CHECK_Q_SCHEMA } from "@/lib/checkQuestions";
 
 // Vercel's free plan stops a request after 300 s (its maximum); long Claude answers need all of it.
 export const maxDuration = 300;
 
-const SCHEMAS = {
-  cards: {
-    type: "object",
-    properties: {
-      title: { type: "string" },
-      cards: {
-        type: "array",
-        items: {
-          type: "object",
-          properties: { q: { type: "string" }, a: { type: "string" } },
-          required: ["q", "a"],
-          additionalProperties: false,
-        },
-      },
-    },
-    required: ["title", "cards"],
-    additionalProperties: false,
-  },
-  synonyms: {
-    type: "object",
-    properties: {
-      title: { type: "string" },
-      cards: {
-        type: "array",
-        items: {
-          type: "object",
-          properties: {
-            word: { type: "string" },
-            pos: { type: "string" },
-            synonyms: { type: "array", items: { type: "string" } },
-            definition: { type: "string" },
-            example: { type: "string" },
-            tip: { type: "string" },
-          },
-          required: ["word", "pos", "synonyms", "definition", "example", "tip"],
-          additionalProperties: false,
-        },
-      },
-    },
-    required: ["title", "cards"],
-    additionalProperties: false,
-  },
-  words: {
-    type: "object",
-    properties: {
-      title: { type: "string" },
-      cards: {
-        type: "array",
-        items: {
-          type: "object",
-          properties: {
-            word: { type: "string" },
-            pos: { type: "string", enum: ["noun", "verb", "adjective", "adverb", "phrasal verb", "idiom", "phrase", "preposition", "conjunction", "other"] },
-            synonyms: { type: "array", items: { type: "string" } },
-            definition: { type: "string" },
-            sentence: { type: "string" },
-            form: { type: "string" },
-            lt: { type: "string" },
-            example: { type: "string" },
-            tip: { type: "string" },
-          },
-          required: ["word", "pos", "synonyms", "definition", "sentence", "form", "lt", "example", "tip"],
-          additionalProperties: false,
-        },
-      },
-    },
-    required: ["title", "cards"],
-    additionalProperties: false,
-  },
-  vocab: {
-    type: "object",
-    properties: {
-      title: { type: "string" },
-      words: {
-        type: "array",
-        items: {
-          type: "object",
-          properties: {
-            word: { type: "string" },
-            pos: { type: "string" },
-            meaning: { type: "string" },
-            lt: { type: "string" },
-            example: { type: "string" },
-          },
-          required: ["word", "pos", "meaning", "lt", "example"],
-          additionalProperties: false,
-        },
-      },
-    },
-    required: ["title", "words"],
-    additionalProperties: false,
-  },
-  names: {
-    type: "object",
-    properties: { names: { type: "array", items: { type: "string" } } },
-    required: ["names"],
-    additionalProperties: false,
-  },
-  essaycheck: PART_CHECK_SCHEMA,
-  essaytask: ESSAY_TASK_SCHEMA,
-  essayreport: ESSAY_REPORT_SCHEMA,
-  timetable: {
-    type: "object",
-    properties: {
-      source: { type: "string" },
-      days: {
-        type: "array",
-        items: {
-          type: "object",
-          properties: {
-            day: { type: "string" },
-            lessons: {
-              type: "array",
-              items: {
-                type: "object",
-                properties: {
-                  n: { type: "integer" },
-                  start: { type: ["string", "null"] },
-                  end: { type: ["string", "null"] },
-                  subject: { type: "string" },
-                  room: { type: ["string", "null"] },
-                },
-                required: ["n", "start", "end", "subject", "room"],
-                additionalProperties: false,
-              },
-            },
-          },
-          required: ["day", "lessons"],
-          additionalProperties: false,
-        },
-      },
-    },
-    required: ["source", "days"],
-    additionalProperties: false,
-  },
-} as const;
-
-const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
-type ImageType = (typeof IMAGE_TYPES)[number];
-
-// One JSON answer: flashcards, an English word list, an essay paragraph checked, or names for notes from a prompt, or a timetable from a photo.
+// One JSON answer for Solve: the Solve Map, its teaching, its picture, or the check questions after it.
 export async function POST(req: Request) {
   if (!hasClaudeKey()) return Response.json({ code: "no_key" }, { status: 503 });
-  const b = (await req.json().catch(() => ({}))) as { kind?: string; section?: string; prompt?: string; image?: string; mediaType?: string; images?: unknown; pagePhotos?: unknown; effort?: string };
-  // Solve Map and Physics Solve follow Solve's speed setting; naming notes is quick; everything else thinks at "medium".
-  const solve = b.kind === "solvemap" || b.kind === "physsolve" || b.kind === "stepwork" || b.kind === "mathdiagram";
-  // Reading a physics exercise into its parts (physsplit) and the check questions after a Solve are quick too.
-  const effort = solve && (b.effort === "low" || b.effort === "high") ? b.effort : b.kind === "names" || b.kind === "physsplit" || b.kind === "checkq" ? "low" : "medium";
+  const b = (await req.json().catch(() => ({}))) as { kind?: string; prompt?: string; images?: unknown; pagePhotos?: unknown; effort?: string };
+  // The Solve parts follow the device's Solve speed; the check questions are quick.
+  const solve = b.kind === "solvemap" || b.kind === "stepwork" || b.kind === "mathdiagram";
+  const effort = solve && (b.effort === "low" || b.effort === "high") ? b.effort : b.kind === "checkq" ? "low" : "medium";
 
   let content: UserContent;
-  let schema: (typeof SCHEMAS)[keyof typeof SCHEMAS] | (typeof VBE_SCHEMAS)[keyof typeof VBE_SCHEMAS] | typeof SOLVE_MAP_SCHEMA | typeof STEP_WORK_SCHEMA | typeof MATH_DIAGRAM_SCHEMA | ReturnType<typeof physSchema> | typeof PHYS_SPLIT_SCHEMA | typeof CHECK_Q_SCHEMA;
+  let schema: typeof SOLVE_MAP_SCHEMA | typeof STEP_WORK_SCHEMA | typeof MATH_DIAGRAM_SCHEMA | typeof CHECK_Q_SCHEMA;
   if (b.kind === "checkq" && typeof b.prompt === "string") {
     // The questions after a Solve: only the exercise and solution text, nothing uploaded.
     content = b.prompt.slice(0, 70000);
     schema = CHECK_Q_SCHEMA;
-  } else if ((solve || b.kind === "physsplit") && typeof b.prompt === "string") {
+  } else if (solve && typeof b.prompt === "string") {
     content = await photoContent(b.prompt, b.images, b.pagePhotos);
-    const sec = (b.section && Object.hasOwn(PHYS_SECTIONS, b.section) ? b.section : "work") as PhysSection;
-    schema = b.kind === "solvemap" ? SOLVE_MAP_SCHEMA : b.kind === "stepwork" ? STEP_WORK_SCHEMA : b.kind === "mathdiagram" ? MATH_DIAGRAM_SCHEMA : b.kind === "physsplit" ? PHYS_SPLIT_SCHEMA : physSchema(sec);
-  } else if ((b.kind === "cards" || b.kind === "synonyms" || b.kind === "words" || b.kind === "vocab" || b.kind === "names" || b.kind === "essaycheck" || b.kind === "essaytask" || b.kind === "essayreport") && typeof b.prompt === "string") {
-    content = await photoContent(b.prompt, b.images, b.pagePhotos);
-    schema = SCHEMAS[b.kind];
-  } else if (b.kind === "vbe" && typeof b.prompt === "string" && b.section && Object.hasOwn(VBE_SCHEMAS, b.section)) {
-    // One part of an English VBE reading paper; nothing uploaded.
-    content = b.prompt.slice(0, 20000);
-    schema = VBE_SCHEMAS[b.section as keyof typeof VBE_SCHEMAS];
-  } else if (b.kind === "timetable" && typeof b.image === "string" && IMAGE_TYPES.includes(b.mediaType as ImageType)) {
-    content = [
-      { type: "image", source: { type: "base64", media_type: b.mediaType as ImageType, data: b.image } },
-      { type: "text", text: TIMETABLE_PROMPT },
-    ];
-    schema = SCHEMAS.timetable;
+    schema = b.kind === "solvemap" ? SOLVE_MAP_SCHEMA : b.kind === "stepwork" ? STEP_WORK_SCHEMA : MATH_DIAGRAM_SCHEMA;
   } else {
     return Response.json({ code: "bad_request" }, { status: 400 });
   }

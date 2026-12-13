@@ -1,8 +1,10 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Opti
+
+Opti is one feature: **Solve**. It opens straight on your maths homework (from the Homework database in Notion, or a photo), and solves it as a Solve Map with the theory, a simple example, a picture when it helps, the tutor chat, the calculator and check questions. There is no login: anyone with the link can use it (and spend the Claude API credit).
 
 ## Calculator
 
-In every maths and physics Solve, a **Calculator** button sits next to **Ask the tutor**. It opens a calculator that floats over the exercise: a scientific keypad (trig, logs, roots, nCr, statistics, derivatives, integrals, sums, physics constants, exact answers like 3/4 or π/3), an equation solver (quadratic, cubic, 2×2 and 3×3 systems, any equation in x) and a graph of y = f(x). Degrees by default; Deg/Rad switch in its header.
+In every Solve, a **Calculator** button sits next to **Ask the tutor**. It opens a calculator that floats over the exercise: a scientific keypad (trig, logs, roots, nCr, statistics, derivatives, integrals, sums, physics constants, exact answers like 3/4 or π/3), an equation solver (quadratic, cubic, 2×2 and 3×3 systems, any equation in x) and a graph of y = f(x). Degrees by default; Deg/Rad switch in its header.
 
 ## Getting Started
 

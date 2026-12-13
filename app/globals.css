@@ -1833,3 +1833,12 @@ body{background:var(--canvas)}
 }
 .smcondpart .badge{width:auto;min-width:24px;padding:0 6px;border-radius:999px;white-space:nowrap}
 .smlabel.method{padding:2px 10px;border-radius:999px;background:rgba(255,255,255,.92);text-shadow:none}
+
+/* Solve only: no side rail, so the toolbar sits at the very bottom, centred. */
+.obar{left:16px}
+@media (max-width:760px){
+  body:has(.obar:not([hidden])){padding-bottom:calc(80px + env(safe-area-inset-bottom,0px))}
+  .obar{left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px))}
+  .obbtn{flex:1;justify-content:center}
+}
+@media (max-width:400px){.obbtn.add .lab{display:inline}.obbtn.add{padding:0 11px 0 9px}}

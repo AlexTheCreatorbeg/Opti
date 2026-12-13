@@ -10,7 +10,7 @@ const mono = JetBrains_Mono({ variable: "--font-mono", subsets: ["latin", "latin
 
 export const metadata: Metadata = {
   title: "Opti",
-  description: "Homework help, revision, study time and timetable.",
+  description: "Solve your maths homework step by step.",
 };
 
 export const viewport: Viewport = {
