@@ -1,7 +1,7 @@
 "use client";
 
 import type { MathDiagram, MathFigure } from "@/lib/mathDiagram";
-import { Graph, Placer, Tags, around, beside } from "./PhysSolve";
+import { Graph, Placer, Tags, around, beside } from "./Figure";
 import Prose from "./Prose";
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
